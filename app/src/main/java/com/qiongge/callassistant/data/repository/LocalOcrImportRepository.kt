@@ -24,7 +24,10 @@ import com.qiongge.callassistant.domain.importing.TabularImportException
 import com.qiongge.callassistant.ocr.engine.LocalPaddleOcrEngine
 import com.qiongge.callassistant.ocr.layout.OcrLayoutRebuilder
 import com.qiongge.callassistant.ocr.layout.OcrSourceCellCodec
+import com.qiongge.callassistant.ocr.engine.OcrModelPack
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
@@ -63,7 +66,38 @@ class LocalOcrImportRepository(
     private val dao: ImportDraftDao = database.importDraftDao()
     private val customerDao = database.customerDao()
     private val taskDao = database.taskDao()
-    private val recognizer = LocalPaddleOcrEngine(appContext)
+    private val modelPack = OcrModelPack(appContext.filesDir)
+    private val modelLock = Mutex()
+    private var engine: LocalPaddleOcrEngine? = null
+
+    suspend fun checkModels(): Boolean = withContext(Dispatchers.IO) {
+        modelLock.withLock {
+            modelPack.cleanInterruptedOperation()
+            modelPack.isInstalled()
+        }
+    }
+
+    suspend fun updateModels(uri: Uri?) = withContext(Dispatchers.IO) {
+        modelLock.withLock {
+            if (uri == null) {
+                try {
+                    engine?.release()
+                } finally {
+                    engine = null
+                    modelPack.remove()
+                }
+            } else {
+                requireNotNull(appContext.contentResolver.openInputStream(uri)).use(modelPack::install)
+            }
+        }
+    }
+
+    private suspend fun <T> withRecognizer(block: suspend (LocalPaddleOcrEngine) -> T): T =
+        modelLock.withLock {
+            if (!modelPack.isInstalled()) throw ImportWorkflowException("请先在设置中安装离线识别包。")
+            block(engine ?: LocalPaddleOcrEngine(appContext).also { engine = it })
+        }
+
     private val draftDirectory = File(appContext.filesDir, "ocr-import-draft")
 
     fun observeDraft(): Flow<ImportDraftSnapshot?> = combine(
@@ -104,7 +138,7 @@ class LocalOcrImportRepository(
             onProgress(OcrImportProgress(index + 1, uris.size))
             val imageOrder = existingImages.size + index
             try {
-                val prepared = recognizer.prepareImage(uri, imageOrder, draftDirectory)
+                val prepared = withRecognizer { it.prepareImage(uri, imageOrder, draftDirectory) }
                 val imageId = dao.insertImage(
                     ImportDraftImageEntity(
                         displayName = prepared.displayName,
@@ -143,10 +177,13 @@ class LocalOcrImportRepository(
         val image = dao.getImage(imageId) ?: throw ImportWorkflowException("找不到这张图片。")
         val file = File(image.localPath)
         if (!file.isFile) throw ImportWorkflowException("本机草稿图片已丢失，请重新选择。")
-        dao.deleteRowsForImage(imageId)
-        reEvaluateDuplicatePhoneSkips()
         val rows = recognizeAndRebuild(file, image.id, image.width, image.height)
-        if (rows.isNotEmpty()) dao.insertRows(rows)
+        if (rows.isNotEmpty()) {
+            database.withTransaction {
+                dao.deleteRowsForImage(imageId)
+                dao.insertRows(rows)
+            }
+        } else return@withContext 0
         reEvaluateDuplicatePhoneSkips().count { it.sourceImageId == imageId && !it.skipped }
     }
 
@@ -442,7 +479,7 @@ class LocalOcrImportRepository(
         width: Int,
         height: Int,
     ): List<ImportDraftRowEntity> {
-        val recognized = recognizer.recognize(file)
+        val recognized = withRecognizer { it.recognize(file) }
         val parsed = OcrLayoutRebuilder.rebuild(
             lines = recognized.lines,
             imageWidth = width,

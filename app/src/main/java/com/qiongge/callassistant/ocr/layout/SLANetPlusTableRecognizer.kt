@@ -15,7 +15,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** Runs the bundled SLANet_plus structure model and assigns OCR boxes to its predicted cells. */
+/** Runs the locally installed SLANet_plus structure model and assigns OCR boxes to its predicted cells. */
 class SLANetPlusTableRecognizer(
     context: Context,
     private val preferNnapi: Boolean = true,
@@ -116,6 +116,11 @@ class SLANetPlusTableRecognizer(
         }
     }
 
+    fun release() = synchronized(lock) {
+        session?.close()
+        session = null
+    }
+
     private fun createSession(useNnapi: Boolean) {
         session?.close()
         session = null
@@ -133,7 +138,7 @@ class SLANetPlusTableRecognizer(
             }
         }
         try {
-            val model = appContext.assets.open(MODEL_ASSET).use { it.readBytes() }
+            val model = java.io.File(appContext.filesDir, MODEL_ASSET).absolutePath
             val created = environment.createSession(model, options)
             inputName = created.inputNames.firstOrNull() ?: "x"
             session = created

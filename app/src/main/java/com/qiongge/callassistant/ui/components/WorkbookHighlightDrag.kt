@@ -68,7 +68,7 @@ internal fun LazyListItemInfo.centerIn(layout: LazyListLayoutInfo): Float =
     offset - layout.viewportStartOffset + size / 2f
 
 @Composable
-internal fun workbookDragInput(
+internal fun Modifier.workbookDragInput(
     scroll: LazyListState,
     drag: WorkbookHighlightDrag,
     selectedKey: Long,
@@ -83,7 +83,7 @@ internal fun workbookDragInput(
     val latestPick by rememberUpdatedState(onPick)
     val latestKey by rememberUpdatedState(selectedKey)
     val collapse by rememberUpdatedState(onDragStart)
-    return Modifier.pointerInput(scroll, enabled, horizontalPadding) {
+    return pointerInput(scroll, enabled, horizontalPadding) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             drag.recenter?.cancel()

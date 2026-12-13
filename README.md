@@ -9,9 +9,17 @@ Copyright © 2026 lightingLion
 
 - 创建任务名单，管理客户和跟进进度。
 - 手动联系客户，记录联系状态与备注；可启用自动拨号（默认关闭），拨号间隔默认 5 秒且可调整。
-- 从图片名单识别客户信息，并在导入前校对。
+- 拨打同名客户的另一个号码前，提示上次拨号时间和两个号码。手动、自动拨号均可取消，不自动合并。
+- 设置支持跟随系统、浅色、深色和默认拨号卡。
+- 可选离线图片识别，默认关闭，模型单独安装。
 - 导入 CSV、Excel 名单，设置字段映射并处理重复记录。
 - 导出客户资料为 CSV 或 Excel 文件。
+
+## 使用提示
+
+**重复联系提醒**：只比较本应用曾发起的拨号，不读取系统通话记录，也不推断是否接通。姓名忽略空白和大小写，常见手机号写法统一后比较。同名可能是不同的人，请按实际情况选择「继续拨打」或「取消拨打」。取消会停止本轮自动拨号，不切换到下一位。升级前的备注、联系状态不会被当作拨号历史。
+
+**离线图片识别**：将配套的 `libreCRM-ocr-v1.zip` 保存到手机，无需解压。在「设置 → 导入 → 离线图片识别」打开开关并选中 ZIP。通过校验后显示相册、拍照及重新识别入口。关闭时释放推理会话并删除应用内模型副本（约 38 MB），不改动你选择的 ZIP、草稿、原图或客户资料。CSV、Excel 和手动录入无需模型。
 
 ## 企业定制需求
 
@@ -45,13 +53,18 @@ Copyright © 2026 lightingLion
 在 Windows PowerShell 中运行：
 
 ```powershell
-.\gradlew.bat --no-daemon :app:assembleDebug :app:assembleRelease
+.\gradlew.bat --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:ocrModelPack
 ```
 
-APK 输出位置：
+Linux / macOS 使用 `bash gradlew` 替代 `.\gradlew.bat`。可选 OCR 基准测试依赖本地 `benchmark/` 数据，未提供时显示跳过。
+
+输出位置：
 
 - Debug：`app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`
 - Release：`app/build/outputs/apk/release/app-arm64-v8a-release.apk`
+- 可选模型包：`app/build/outputs/ocr/libreCRM-ocr-v1.zip`（与 APK 分开发送）
+
+当前 Release 构建沿用开发签名，仅供测试。覆盖安装需使用原安装包对应的签名密钥。不要为解决签名冲突而直接卸载存有客户数据的版本。
 
 ## 联系
 
@@ -65,3 +78,5 @@ APK 输出位置：
 ## 第三方许可
 
 第三方组件、模型与字体的许可信息见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，完整许可文本位于 `app/src/main/assets/licenses/`。
+
+设置页微交互参考：[DawnUI](https://github.com/csuyincs-creator/dawnui)（清晨方白晓）。本项目独立使用 Jetpack Compose 实现，未包含 DawnUI 代码、样式表或素材。

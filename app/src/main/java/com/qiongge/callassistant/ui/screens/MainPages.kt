@@ -499,7 +499,7 @@ fun TaskDetailPage(
     if (showAddDialog) {
         val memberIds = remember(members) { members.mapTo(mutableSetOf()) { it.customer.id } }
         AddCustomerToTaskDialog(
-            availableCustomers = allCustomers.filterNot { it.id in memberIds },
+            availableCustomers = remember(allCustomers, memberIds) { allCustomers.filterNot { it.id in memberIds } },
             onDismiss = { showAddDialog = false },
             onCreate = { name, phone ->
                 onCreateCustomer(name, phone)
@@ -770,8 +770,7 @@ internal fun CustomerDetailPage(
         permissionTarget = null
         if (granted && routeActive && target != null && target == currentTarget) {
             pendingDial = DialRequest(target, automatic = false)
-        }
-        else if (!granted) notify("需要拨打电话权限才能呼出。")
+        } else if (!granted) notify("需要拨打电话权限才能呼出。")
     }
     val phoneStatePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && routeActive) onAutomaticDialEnabledChange(true)
@@ -815,12 +814,16 @@ internal fun CustomerDetailPage(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val stopPendingDial by rememberUpdatedState<() -> Unit> { pendingDial = null }
     DisposableEffect(context, routeActive, automaticDialEnabled) {
         if (!routeActive || !automaticDialEnabled) return@DisposableEffect onDispose {}
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.getStringExtra(TelephonyManager.EXTRA_STATE)) {
-                    TelephonyManager.EXTRA_STATE_RINGING -> interruptForIncomingCall()
+                    TelephonyManager.EXTRA_STATE_RINGING -> {
+                        stopPendingDial()
+                        interruptForIncomingCall()
+                    }
                     TelephonyManager.EXTRA_STATE_OFFHOOK -> attempt?.onOutgoingActivity()
                 }
             }
@@ -832,7 +835,10 @@ internal fun CustomerDetailPage(
         onDispose { context.unregisterReceiver(receiver) }
     }
 
-    val autoDialAllowed by rememberUpdatedState(routeActive && automaticDialEnabled && !showCustomResult && !showSimPicker)
+    val autoDialAllowed by rememberUpdatedState(
+        routeActive && automaticDialEnabled && !showCustomResult && !showSimPicker &&
+            !editingCustomer && !confirmingDelete && !showDialSettings && !showCustomerMenu && !workbook.open,
+    )
     fun isForeground() = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && view.hasWindowFocus()
     val latestSave by rememberUpdatedState<suspend () -> Boolean> { saveDraft(null) }
     // Manual, permission-return and countdown paths all pass through the same check.
@@ -855,7 +861,7 @@ internal fun CustomerDetailPage(
             try {
                 val match = previousDial(request.target)
                 if (pendingDial != request) return@LaunchedEffect
-                if (!isForeground()) pendingDial = null
+                if (request.automatic && !isForeground()) pendingDial = null
                 else if (match == null) proceed()
                 else previous = match
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1297,7 +1303,7 @@ internal fun CustomerDetailPage(
                 }
                 if (activeTask != null && recentTaskContacts.isNotEmpty()) {
                     items(recentTaskContacts, key = { "task-record-${it.record.id}" }) { entry ->
-                        ContactRecordCard(entry.record, "${entry.customerName} · ${entry.phone}", detailsMotion(1))
+                        ContactRecordCard(entry.record, detailsMotion(1), "${entry.customerName} · ${entry.phone}")
                     }
                 } else if (contactRecords.isEmpty() || activeTask != null) {
                     item(key = "contact-history-empty") {
@@ -1443,7 +1449,7 @@ internal fun CustomerDetailPage(
 private data class ContactDraft(val status: ContactStatus, val customResult: String?, val note: String)
 
 @Composable
-private fun PreferredDialSimDialog(
+internal fun PreferredDialSimDialog(
     sims: List<DialSim>,
     preferred: String?,
     onDismiss: () -> Unit,
@@ -1553,8 +1559,8 @@ private fun ContactStatusChoice(
 @Composable
 private fun ContactRecordCard(
     record: CallRecordEntity,
-    customerLabel: String? = null,
     modifier: Modifier = Modifier,
+    customerLabel: String? = null,
 ) {
     RaisedCard(
         modifier = modifier.fillMaxWidth(),

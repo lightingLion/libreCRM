@@ -479,6 +479,13 @@ fun AssistantApp(viewModel: MainViewModel) {
         if (entry == "设置") {
             SettingsDialog(
                 themeMode = uiState.themeMode,
+                preferredDialSim = uiState.preferredDialSim,
+                onPreferredDialSimChange = viewModel::setPreferredDialSim,
+                ocrEnabled = uiState.ocrEnabled,
+                modelBusy = uiState.modelBusy,
+                importBusy = uiState.isOcrProcessing || uiState.isImportCommitting,
+                modelMessage = uiState.modelMessage,
+                onUpdateModels = viewModel::updateOcrModels,
                 directoryLabel = uiState.csvDirectory?.label,
                 directoryMessage = uiState.directoryMessage,
                 onThemeChange = viewModel::setThemeMode,

@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +57,7 @@ import com.qiongge.callassistant.data.local.entity.ImportSkipReason
 import com.qiongge.callassistant.data.repository.ImportDraftRules
 import com.qiongge.callassistant.domain.importing.PhoneRecognition
 import com.qiongge.callassistant.ocr.layout.OcrSourceCellCodec
+import com.qiongge.callassistant.ocr.engine.LocalPaddleOcrEngine.Companion.MAX_IMAGES
 import com.qiongge.callassistant.ui.MainUiState
 import com.qiongge.callassistant.ui.components.CardMotionProfile
 import com.qiongge.callassistant.ui.components.EditorialButton
@@ -96,10 +98,19 @@ fun ImportListPage(
     var showDiscardConfirmation by remember { mutableStateOf(false) }
     var localMessage by remember { mutableStateOf<String?>(null) }
 
+    val ocrEnabled = state.ocrEnabled && !state.modelBusy
+    val singlePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && ocrEnabled) onAddImages(listOf(uri), emptyList())
+    }
     val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(maxItems = imageSlotsRemaining.coerceAtLeast(1)),
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = imageSlotsRemaining.coerceAtLeast(2)),
     ) { uris ->
-        if (uris.isNotEmpty()) onAddImages(uris, emptyList())
+        if (ocrEnabled && uris.isNotEmpty()) onAddImages(uris, emptyList())
+    }
+    val chooseImages: () -> Unit = {
+        val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        if (imageSlotsRemaining == 1) singlePicker.launch(request)
+        else if (imageSlotsRemaining > 1) imagePicker.launch(request)
     }
     val tabularFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(onAddTabularFile)
@@ -133,13 +144,14 @@ fun ImportListPage(
     var title by remember(snapshot?.draft?.id) { mutableStateOf(snapshot?.draft?.title.orEmpty()) }
     var showActiveRows by remember(snapshot?.draft?.id) { mutableStateOf(false) }
     var showSkippedRows by remember(snapshot?.draft?.id) { mutableStateOf(false) }
-    val customersByPhone = remember(state.allCustomers) {
-        state.allCustomers.mapNotNull { customer ->
+    val preview = remember(snapshot?.rows) { ImportPreviewIndex(snapshot?.rows.orEmpty()) }
+    val activeRows = preview.active
+    val skippedRows = preview.skipped
+    val customersByPhone = remember(state.allCustomers, activeRows.isEmpty()) {
+        if (activeRows.isEmpty()) emptyMap() else state.allCustomers.mapNotNull { customer ->
             PhoneRecognition.comparableDigits(customer.phone)?.let { it to customer }
         }.groupBy({ it.first }, { it.second })
     }
-    val activeRows = remember(snapshot?.rows) { snapshot?.rows.orEmpty().filterNot(ImportDraftRowEntity::skipped) }
-    val skippedRows = remember(snapshot?.rows) { snapshot?.rows.orEmpty().filter(ImportDraftRowEntity::skipped) }
     val reusedCount = remember(activeRows, customersByPhone) {
         activeRows.count { row ->
             row.duplicateMode != LocalOcrImportMode.CREATE_NEW &&
@@ -156,7 +168,8 @@ fun ImportListPage(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("导入名单", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
                 Text(
-                    "导入图片、CSV 或 Excel；缺项、无效和重复号码自动跳过，导入后即可开始联系。",
+                    if (ocrEnabled) "导入图片、CSV 或 Excel；缺项、无效和重复号码自动跳过。"
+                    else "导入 CSV 或 Excel；缺项、无效和重复号码自动跳过。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -183,22 +196,24 @@ fun ImportListPage(
                             InsetPill("完全离线")
                         }
                         Text(
-                            "选择名单照片，或导入 CSV、Excel 文件。客户信息只保存在本机。",
+                            if (ocrEnabled) "选择名单照片或表格文件。客户信息只保存在本机。" else "客户信息只保存在本机。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        EditorialButton(
-                            label = "从相册选择图片",
-                            onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !state.isOcrProcessing && imageSlotsRemaining > 0,
-                        )
-                        OutlinedButton(
-                            onClick = launchCamera,
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !state.isOcrProcessing && imageSlotsRemaining > 0,
-                        ) {
-                            Text("拍摄名单")
+                        if (ocrEnabled) {
+                            EditorialButton(
+                                label = "从相册选择图片",
+                                onClick = chooseImages,
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !state.isOcrProcessing && !state.isImportCommitting && imageSlotsRemaining > 0,
+                            )
+                            OutlinedButton(
+                                onClick = launchCamera,
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !state.isOcrProcessing && !state.isImportCommitting && imageSlotsRemaining > 0,
+                            ) {
+                                Text("拍摄名单")
+                            }
                         }
                         OutlinedButton(
                             onClick = {
@@ -219,7 +234,7 @@ fun ImportListPage(
                 }
             }
             item(key = "import-privacy") {
-                Text("导入前可查看识别结果，点击导入后才创建客户和名单。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("导入前可核对名单，点击导入后才创建客户和名单。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             item(key = "draft-title") {
@@ -254,17 +269,19 @@ fun ImportListPage(
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !state.isOcrProcessing && !state.isImportCommitting && activeRows.isNotEmpty(),
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
-                                onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                modifier = Modifier.weight(1f),
-                                enabled = !state.isOcrProcessing && imageSlotsRemaining > 0,
-                            ) { Text("继续选图") }
-                            OutlinedButton(
-                                onClick = launchCamera,
-                                modifier = Modifier.weight(1f),
-                                enabled = !state.isOcrProcessing && imageSlotsRemaining > 0,
-                            ) { Text("拍照") }
+                        if (ocrEnabled) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = chooseImages,
+                                    modifier = Modifier.weight(1f),
+                                    enabled = !state.isOcrProcessing && !state.isImportCommitting && imageSlotsRemaining > 0,
+                                ) { Text("继续选图") }
+                                OutlinedButton(
+                                    onClick = launchCamera,
+                                    modifier = Modifier.weight(1f),
+                                    enabled = !state.isOcrProcessing && !state.isImportCommitting && imageSlotsRemaining > 0,
+                                ) { Text("拍照") }
+                            }
                         }
                         OutlinedButton(
                             onClick = { showActiveRows = true; onAddManualRow() },
@@ -301,17 +318,16 @@ fun ImportListPage(
                 }
             }
 
-            if (snapshot.images.isNotEmpty()) {
+            if (ocrEnabled && snapshot.images.isNotEmpty()) {
                 item(key = "source-images-heading") {
                     Text("来源图片", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))
                 }
                 items(snapshot.images, key = { "image-${it.id}" }) { image ->
-                    val mappingAvailable = snapshot.rows.any { row ->
-                        row.sourceImageId == image.id && (OcrSourceCellCodec.decode(row.sourceCells)?.size ?: 0) >= 2
-                    }
+                    val imageRows = preview.byImage[image.id].orEmpty()
+                    val mappingAvailable = imageRows.any { (OcrSourceCellCodec.decode(it.sourceCells)?.size ?: 0) >= 2 }
                     SourceImageCard(
                         image = image,
-                        rowCount = snapshot.rows.count { it.sourceImageId == image.id },
+                        rowCount = imageRows.size,
                         fieldMappingAvailable = mappingAvailable,
                         busy = state.isOcrProcessing || state.isImportCommitting,
                         onPreview = { previewImage = image },
@@ -321,13 +337,13 @@ fun ImportListPage(
                 }
             }
 
-            val tabularFiles = snapshot.rows.mapNotNull { it.sourceFileName }.distinct()
+            val tabularFiles = preview.byFile.keys.toList()
             if (tabularFiles.isNotEmpty()) {
                 item(key = "source-files-heading") {
                     Text("来源文件", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))
                 }
                 items(tabularFiles, key = { "source-file-$it" }) { fileName ->
-                    val fileRows = snapshot.rows.filter { it.sourceFileName == fileName }
+                    val fileRows = preview.byFile.getValue(fileName)
                     val mappingAvailable = fileRows.any { (OcrSourceCellCodec.decode(it.sourceCells)?.size ?: 0) >= 2 }
                     SourceFileCard(
                         fileName = fileName,
@@ -354,9 +370,9 @@ fun ImportListPage(
                 item(key = "empty-rows") {
                     RaisedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("还没有识别行", style = MaterialTheme.typography.titleMedium)
+                            Text("还没有名单行", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "可以重试来源图片，或手动补充客户。",
+                                if (ocrEnabled) "可以重试来源图片，或手动补充客户。" else "可以手动补充客户。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -385,9 +401,7 @@ fun ImportListPage(
                 if (showActiveRows) {
                     items(activeRows, key = { "row-${it.id}" }) { row ->
                         val currentPhone = PhoneRecognition.comparableDigits(row.phone)
-                        val samePhoneCount = if (currentPhone == null) 0 else snapshot.rows.count {
-                            !it.skipped && PhoneRecognition.comparableDigits(it.phone) == currentPhone
-                        }
+                        val samePhoneCount = preview.phoneCounts[currentPhone] ?: 0
                         val matches = currentPhone?.let(customersByPhone::get).orEmpty()
                         ImportReviewRowCard(
                             row = row,
@@ -440,7 +454,7 @@ fun ImportListPage(
                         onClick = { showDiscardConfirmation = true },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !state.isOcrProcessing && !state.isImportCommitting,
-                    ) { Text("删除这份草稿和图片") }
+                    ) { Text(if (snapshot.images.isEmpty()) "删除这份草稿" else "删除这份草稿和图片") }
                 }
             }
         }
@@ -450,9 +464,9 @@ fun ImportListPage(
         SourceImageDialog(image, onDismiss = { previewImage = null })
     }
     fieldMappingImage?.let { image ->
-        val sourceCells = snapshot?.rows.orEmpty()
-            .filter { it.sourceImageId == image.id }
-            .mapNotNull { OcrSourceCellCodec.decode(it.sourceCells) }
+        val sourceCells = remember(preview, image.id) {
+            preview.byImage[image.id].orEmpty().mapNotNull { OcrSourceCellCodec.decode(it.sourceCells) }
+        }
         FieldMappingDialog(
             sourceTitle = image.displayName,
             scopeDescription = "只应用到这张表的所有识别行。",
@@ -465,9 +479,9 @@ fun ImportListPage(
         )
     }
     fieldMappingFileName?.let { fileName ->
-        val sourceCells = snapshot?.rows.orEmpty()
-            .filter { it.sourceFileName == fileName }
-            .mapNotNull { OcrSourceCellCodec.decode(it.sourceCells) }
+        val sourceCells = remember(preview, fileName) {
+            preview.byFile[fileName].orEmpty().mapNotNull { OcrSourceCellCodec.decode(it.sourceCells) }
+        }
         FieldMappingDialog(
             sourceTitle = fileName,
             scopeDescription = "只应用到这个文件的所有识别行。",
@@ -483,7 +497,10 @@ fun ImportListPage(
         AlertDialog(
             onDismissRequest = { showDiscardConfirmation = false },
             title = { Text("删除这份导入草稿？") },
-            text = { Text("草稿中的识别结果和应用私有目录里的图片都会删除，客户资料不会被改动。") },
+            text = {
+                Text(if (snapshot?.images.isNullOrEmpty()) "将删除草稿中的名单行，已保存的客户资料不会被改动。"
+                    else "将删除草稿和应用内的图片副本，已保存的客户资料不会被改动。")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showDiscardConfirmation = false
@@ -533,7 +550,7 @@ private fun SourceImageCard(
             }
             if (fieldMappingAvailable) {
                 TextButton(onClick = onMapFields, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
-                    Text("识别不准？手动选字段（可选）")
+                    Text("手动选择字段（可选）")
                 }
             }
         }
@@ -557,7 +574,7 @@ private fun SourceFileCard(
             Text("只读取本地文件，内容尚未写入客户资料。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (fieldMappingAvailable) {
                 TextButton(onClick = onMapFields, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
-                    Text("识别不准？手动选字段（可选）")
+                    Text("手动选择字段（可选）")
                 }
             }
         }
@@ -595,7 +612,7 @@ private fun ImportReviewRowCard(
                 row.confidence?.let { InsetPill("识别 ${((it * 100).toInt()).coerceIn(0, 100)}%") }
             }
             row.sourceText.takeIf(String::isNotBlank)?.let {
-                Text("原始识别：$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("原始内容：$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (row.skipped) {
                 val duplicatePhoneSkipped = row.skipReason == ImportSkipReason.DUPLICATE_PHONE
@@ -823,18 +840,19 @@ private fun FieldMappingDialog(
     onApply: (nameColumn: Int, phoneColumn: Int) -> Unit,
 ) {
     val columnCount = sourceCells.maxOfOrNull { it.size } ?: 0
-    val samples = (0 until columnCount).map { column ->
-        sourceCells.mapNotNull { it.getOrNull(column)?.trim()?.takeIf(String::isNotBlank) }
-            .distinct()
-            .take(3)
+    val samples = remember(sourceCells) {
+        (0 until columnCount).map { column ->
+            sourceCells.asSequence().mapNotNull { it.getOrNull(column)?.trim()?.takeIf(String::isNotBlank) }
+                .distinct().take(3).toList()
+        }
     }
     val suggestedPhoneColumn = samples.indexOfFirst { values ->
         values.any { PhoneRecognition.candidates(it).isNotEmpty() }
     }.takeIf { it >= 0 }
     val defaultPhoneColumn = suggestedPhoneColumn ?: if (columnCount > 1) 1 else 0
     val defaultNameColumn = (0 until columnCount).firstOrNull { it != defaultPhoneColumn } ?: 0
-    var nameColumn by remember(sourceTitle, columnCount) { mutableStateOf(defaultNameColumn) }
-    var phoneColumn by remember(sourceTitle, columnCount) { mutableStateOf(defaultPhoneColumn) }
+    var nameColumn by remember(sourceTitle, columnCount) { mutableIntStateOf(defaultNameColumn) }
+    var phoneColumn by remember(sourceTitle, columnCount) { mutableIntStateOf(defaultPhoneColumn) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -932,6 +950,5 @@ private object LocalOcrImportMode {
     const val REUSE_EXISTING = "REUSE_EXISTING"
 }
 
-private const val MAX_IMAGES = 5
 private const val MAX_DUPLICATE_CHOICES = 4
 private const val MAX_PREVIEW_DIMENSION = 1600

@@ -9,7 +9,7 @@ datastore = "1.2.1"
 junit = "4.13.2"
 androidxCore = "1.16.0"
 onnxruntime = "1.21.1"
-opencv = "4.5.3.0"
+opencv = "4.12.0"
 hanlp = "portable-1.8.6"
 
 [libraries]
@@ -29,7 +29,7 @@ androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref =
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 androidx-core = { module = "androidx.core:core", version.ref = "androidxCore" }
 onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
-opencv-android = { module = "com.quickbirdstudios:opencv", version.ref = "opencv" }
+opencv-android = { module = "org.opencv:opencv", version.ref = "opencv" }
 hanlp = { module = "com.hankcs:hanlp", version.ref = "hanlp" }
 junit = { module = "junit:junit", version.ref = "junit" }
 

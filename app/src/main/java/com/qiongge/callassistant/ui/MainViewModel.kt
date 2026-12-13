@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -77,6 +79,9 @@ data class MainUiState(
     val customerContactRecords: List<CallRecordEntity> = emptyList(),
     val importDraft: ImportDraftSnapshot? = null,
     val importReviewOpen: Boolean = false,
+    val ocrEnabled: Boolean = false,
+    val modelBusy: Boolean = true,
+    val modelMessage: String? = null,
     val isOcrProcessing: Boolean = false,
     val isImportCommitting: Boolean = false,
     val ocrProgress: OcrImportProgress? = null,
@@ -99,8 +104,6 @@ class MainViewModel(
     private val contactMutationMutex = Mutex()
     private val csvDirectoryMutex = Mutex()
 
-    private val leadQuery = MutableStateFlow("")
-    private val leadStatusFilter = MutableStateFlow<ContactStatus?>(null)
     private var drawerRequestId = 0
     private var taskObservation: Job? = null
     private var customerObservation: Job? = null
@@ -116,6 +119,7 @@ class MainViewModel(
             }
         }
         viewModelScope.launch {
+            refreshModelState()
             localOcrImportRepository.cleanupOrphanedFiles()
             importDraftMutationMutex.withLock { localOcrImportRepository.prepareImportReview() }
         }
@@ -145,23 +149,27 @@ class MainViewModel(
         }
         viewModelScope.launch {
             customerRepository.observeCustomers().collect { customers ->
-                _uiState.update { it.copy(allCustomers = customers) }
+                _uiState.update { state ->
+                    state.copy(
+                        allCustomers = customers,
+                        leads = if (state.leadQuery.isBlank() && state.leadStatusFilter == null) customers else state.leads,
+                    )
+                }
             }
         }
         viewModelScope.launch {
-            combine(leadQuery, leadStatusFilter) { query, status -> query to status }
+            // Unfiltered leads already come from observeCustomers(). Never let a late
+            // database emission overwrite newer text in the search field.
+            uiState.map { it.leadQuery.trim() to it.leadStatusFilter }
+                .distinctUntilChanged()
                 .flatMapLatest { (query, status) ->
-                    customerRepository.searchCustomers(query, status).map { customers ->
-                        Triple(query, status, customers)
-                    }
+                    if (query.isEmpty() && status == null) emptyFlow()
+                    else customerRepository.searchCustomers(query, status).map { Triple(query, status, it) }
                 }
                 .collect { (query, status, customers) ->
-                    _uiState.update {
-                        it.copy(
-                            leadQuery = query,
-                            leadStatusFilter = status,
-                            leads = customers,
-                        )
+                    _uiState.update { state ->
+                        if (state.leadQuery.trim() == query && state.leadStatusFilter == status) state.copy(leads = customers)
+                        else state
                     }
                 }
         }
@@ -182,7 +190,9 @@ class MainViewModel(
     }
 
     fun setLeadQuery(query: String) {
-        leadQuery.value = query
+        _uiState.update {
+            it.copy(leadQuery = query, leads = if (query.isBlank() && it.leadStatusFilter == null) it.allCustomers else it.leads)
+        }
     }
 
     private val dialMarkerMutex = Mutex()
@@ -220,7 +230,9 @@ class MainViewModel(
     }
 
     fun setLeadStatusFilter(status: ContactStatus?) {
-        leadStatusFilter.value = status
+        _uiState.update {
+            it.copy(leadStatusFilter = status, leads = if (it.leadQuery.isBlank() && status == null) it.allCustomers else it.leads)
+        }
     }
 
     fun openTask(taskId: Long) {
@@ -529,8 +541,37 @@ class MainViewModel(
         }
     }
 
+    private suspend fun refreshModelState(message: String? = null) {
+        try {
+            val installed = localOcrImportRepository.checkModels()
+            _uiState.update { it.copy(ocrEnabled = installed, modelBusy = false, modelMessage = message) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.update { it.copy(ocrEnabled = false, modelBusy = false, modelMessage = "模型目录暂不可用，请检查存储空间后重试。") }
+        }
+    }
+
+    fun updateOcrModels(uri: Uri?) {
+        val state = _uiState.value
+        if (state.modelBusy || state.isOcrProcessing || state.isImportCommitting || state.ocrEnabled == (uri != null)) return
+        _uiState.update { it.copy(modelBusy = true, modelMessage = null) }
+        viewModelScope.launch {
+            val message = try {
+                importDraftMutationMutex.withLock { localOcrImportRepository.updateModels(uri) }
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (uri == null) "模型清理遇到问题，请检查存储空间。"
+                else "安装失败，请选用完整的 libreCRM-ocr-v1.zip 并检查可用空间。"
+            }
+            refreshModelState(message)
+        }
+    }
+
     fun addImportImages(uris: List<Uri>, temporaryFiles: List<File> = emptyList()) {
-        if (uris.isEmpty() || _uiState.value.isOcrProcessing) {
+        if (uris.isEmpty() || _uiState.value.run { !ocrEnabled || modelBusy || isOcrProcessing || isImportCommitting }) {
             temporaryFiles.forEach(File::delete)
             return
         }
@@ -544,13 +585,15 @@ class MainViewModel(
         }
         viewModelScope.launch {
             try {
-                val result = localOcrImportRepository.appendImages(
-                    uris = uris,
-                    defaultTitle = "导入名单 ${LocalDate.now()}",
-                    onProgress = { progress ->
-                        _uiState.update { it.copy(ocrProgress = progress) }
-                    },
-                )
+                val result = importDraftMutationMutex.withLock {
+                    localOcrImportRepository.appendImages(
+                        uris = uris,
+                        defaultTitle = "导入名单 ${LocalDate.now()}",
+                        onProgress = { progress ->
+                            _uiState.update { it.copy(ocrProgress = progress) }
+                        },
+                    )
+                }
                 val message = when {
                     result.failedImageCount > 0 -> "部分图片没有识别好，可以重试，或手动补充客户。"
                     result.recognizedRowCount == 0 && result.skippedRowCount > 0 -> "识别到的 ${result.skippedRowCount} 行因缺项、号码无效或重复已自动跳过；可查看跳过记录，或手动补充客户。"
@@ -572,11 +615,11 @@ class MainViewModel(
     }
 
     fun retryImportImage(imageId: Long) {
-        if (_uiState.value.isOcrProcessing) return
+        if (_uiState.value.run { !ocrEnabled || modelBusy || isOcrProcessing || isImportCommitting }) return
         _uiState.update { it.copy(isOcrProcessing = true, importMessage = null) }
         viewModelScope.launch {
             try {
-                val count = localOcrImportRepository.retryImage(imageId)
+                val count = importDraftMutationMutex.withLock { localOcrImportRepository.retryImage(imageId) }
                 _uiState.update {
                     it.copy(importMessage = if (count == 0) "这张图片暂时没识别好，可以手动补充。" else "重新识别出 $count 条可用行；缺项、无效和后续重复号码已自动跳过。")
                 }
@@ -605,7 +648,7 @@ class MainViewModel(
         }
         viewModelScope.launch {
             try {
-                val result = localOcrImportRepository.importTabularFile(uri)
+                val result = importDraftMutationMutex.withLock { localOcrImportRepository.importTabularFile(uri) }
                 _uiState.update {
                     it.copy(
                         importMessage = "${result.fileName} 已读取：${result.readyRowCount} 行可导入，${result.skippedRowCount} 行因缺项、号码无效或重复已自动跳过。",

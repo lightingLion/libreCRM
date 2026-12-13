@@ -6,9 +6,10 @@ import org.junit.Test
 /** Runs the actual production rebuilder on shared benchmark text boxes. */
 class BenchmarkLayoutTest {
     @Test fun runBenchmark() {
-        val directory = File(System.getProperty("user.dir")).let {
+        val directory = File(requireNotNull(System.getProperty("user.dir"))).let {
             if (File(it, "benchmark").exists()) File(it, "benchmark") else File(it.parentFile, "benchmark")
         }
+        org.junit.Assume.assumeTrue("Optional benchmark fixtures not installed", directory.isDirectory)
         for (i in 1..4) {
             val name = "sample%02d".format(i)
             val entries = File(directory, "$name.tsv").readLines()

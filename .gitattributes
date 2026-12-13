@@ -1,0 +1,2 @@
+ocr-pack/models/** -text
+app/src/main/assets/licenses/LICENSE-PaddleOCR-Apache-2.0.txt text eol=lf
