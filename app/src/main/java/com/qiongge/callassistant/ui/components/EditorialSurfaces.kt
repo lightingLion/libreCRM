@@ -1,6 +1,13 @@
 package com.qiongge.callassistant.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.CircularProgressIndicator
+import com.qiongge.callassistant.ui.theme.AppMotion
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateContentSize
@@ -150,9 +157,13 @@ fun EditorialButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    busy: Boolean = false,
+    tapFeedback: Boolean = true,
 ) {
+    val feedback = LocalAppHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val pressure by animateFloatAsState(if (pressed) 1f else 0f, AppMotion.selection(), label = "buttonPressure")
     val shape = G2CornerShape(16.dp)
     val surfaceColor by animateColorAsState(when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant
@@ -168,10 +179,17 @@ fun EditorialButton(
     val highlight = MaterialTheme.colorScheme.surface.copy(alpha = 0.28f)
 
     Button(
-        onClick = onClick,
-        enabled = enabled,
+        onClick = {
+            if (tapFeedback) feedback.play()
+            onClick()
+        },
+        enabled = enabled && !busy,
         modifier = modifier
             .heightIn(min = 52.dp)
+            .graphicsLayer {
+                scaleX = 1f - 0.018f * pressure
+                scaleY = 1f - 0.065f * pressure
+            }
             .then(
                 if (pressed) {
                     Modifier.insetHighlight(shape, insetEdge, highlight)
@@ -207,7 +225,13 @@ fun EditorialButton(
         interactionSource = interactionSource,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+        if (busy) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        AnimatedContent(label, label = "actionState") {
+            Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+        }
     }
 }
 

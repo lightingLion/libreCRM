@@ -56,6 +56,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import com.qiongge.callassistant.ui.components.AppHaptics
+import com.qiongge.callassistant.ui.components.LocalAppHaptics
+import com.qiongge.callassistant.ui.components.Pulse
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -140,6 +145,18 @@ private const val AUTHOR_EMAIL = "hjian9792@gmail.com"
 @OptIn(ExperimentalMaterial3Api::class)
 fun AssistantApp(viewModel: MainViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    val feedback = remember(view) { AppHaptics(view) }
+    SideEffect { feedback.enabled = uiState.hapticsEnabled }
+    CompositionLocalProvider(LocalAppHaptics provides feedback) {
+        AppContent(viewModel, uiState)
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun AppContent(viewModel: MainViewModel, uiState: MainUiState) {
+    val feedback = LocalAppHaptics.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val dialWorkbook = remember(scope) { DialWorkbookPushState(scope) }
@@ -159,6 +176,7 @@ fun AssistantApp(viewModel: MainViewModel) {
 
     val openDrawer: () -> Unit = {
         if (!drawerState.isOpen) {
+            feedback.play()
             viewModel.onDrawerOpened()
             scope.launch { drawerState.open() }
         }
@@ -479,6 +497,8 @@ fun AssistantApp(viewModel: MainViewModel) {
         if (entry == "设置") {
             SettingsDialog(
                 themeMode = uiState.themeMode,
+                hapticsEnabled = uiState.hapticsEnabled,
+                onHapticsChange = viewModel::setHapticsEnabled,
                 preferredDialSim = uiState.preferredDialSim,
                 onPreferredDialSimChange = viewModel::setPreferredDialSim,
                 ocrEnabled = uiState.ocrEnabled,
@@ -568,6 +588,7 @@ private fun DataManagementDialog(
     onClearAll: () -> Unit,
     onDismissMessage: () -> Unit,
 ) {
+    val feedback = LocalAppHaptics.current
     var showClearConfirmation by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -588,7 +609,7 @@ private fun DataManagementDialog(
                 OutlinedButton(onClick = onExportExcel, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
                     Text("导出 Excel（.xlsx）")
                 }
-                OutlinedButton(onClick = { showClearConfirmation = true }, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
+                OutlinedButton(onClick = { feedback.play(Pulse.Warning); showClearConfirmation = true }, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
                     Text("清空本机数据", color = MaterialTheme.colorScheme.error)
                 }
                 if (busy) {

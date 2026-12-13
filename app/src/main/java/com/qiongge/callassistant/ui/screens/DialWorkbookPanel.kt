@@ -51,6 +51,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import com.qiongge.callassistant.data.local.model.TaskCustomerRow
 import com.qiongge.callassistant.ui.components.elasticWorkbookHighlight
+import com.qiongge.callassistant.ui.components.LocalAppHaptics
+import com.qiongge.callassistant.ui.components.phoneLabel
 import com.qiongge.callassistant.ui.components.WorkbookHighlightDrag
 import com.qiongge.callassistant.ui.components.WorkbookDragMotion
 import com.qiongge.callassistant.ui.components.centerIn
@@ -123,6 +125,7 @@ internal fun DialWorkbookPanel(
     onSaveAndOpen: (TaskCustomerRow) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val feedback = LocalAppHaptics.current
     var expandedId by remember { mutableStateOf<Long?>(null) }
     val selectedKey = members.getOrNull(currentIndex)?.membershipId
     val density = LocalDensity.current
@@ -254,6 +257,7 @@ internal fun DialWorkbookPanel(
                                         enabled = !saving,
                                         onClickLabel = if (expanded) "收起资料" else "展开资料",
                                     ) {
+                                        feedback.play()
                                         expandedId = if (expanded) null else row.membershipId
                                         if (!expanded && !isCurrent) {
                                             drag.glideTo(scroll, scope, row.membershipId, selectedKey)
@@ -295,7 +299,7 @@ internal fun DialWorkbookPanel(
                                     Modifier.fillMaxWidth().padding(horizontal = AppSpacing.lg),
                                     verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
                                 ) {
-                                    Text(row.customer.phone, style = NumberTypography)
+                                    Text(phoneLabel(row.customer.phone), style = NumberTypography)
                                     Text(
                                         row.customer.customResult ?: row.customer.status.label,
                                         style = MaterialTheme.typography.bodySmall,

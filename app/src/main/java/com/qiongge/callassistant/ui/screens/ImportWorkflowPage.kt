@@ -61,6 +61,10 @@ import com.qiongge.callassistant.ocr.engine.LocalPaddleOcrEngine.Companion.MAX_I
 import com.qiongge.callassistant.ui.MainUiState
 import com.qiongge.callassistant.ui.components.CardMotionProfile
 import com.qiongge.callassistant.ui.components.EditorialButton
+import com.qiongge.callassistant.ui.components.RollingCount
+import com.qiongge.callassistant.ui.components.DisclosureButton
+import com.qiongge.callassistant.ui.components.LocalAppHaptics
+import com.qiongge.callassistant.ui.components.Pulse
 import com.qiongge.callassistant.ui.components.InsetPill
 import com.qiongge.callassistant.ui.components.InsetSurface
 import com.qiongge.callassistant.ui.components.RaisedCard
@@ -87,6 +91,7 @@ fun ImportListPage(
     onDismissMessage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val feedback = LocalAppHaptics.current
     val context = LocalContext.current
     val snapshot = state.importDraft
     val imageSlotsRemaining = (MAX_IMAGES - (snapshot?.images?.size ?: 0)).coerceAtLeast(0)
@@ -266,6 +271,7 @@ fun ImportListPage(
                         EditorialButton(
                             label = if (state.isImportCommitting) "正在保存…" else "导入并开始联系",
                             onClick = onCommitDraft,
+                            busy = state.isImportCommitting,
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !state.isOcrProcessing && !state.isImportCommitting && activeRows.isNotEmpty(),
                         )
@@ -389,11 +395,8 @@ fun ImportListPage(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            TextButton(
-                                onClick = { showActiveRows = !showActiveRows },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(if (showActiveRows) "收起完整记录" else "抽查完整记录")
+                            DisclosureButton(showActiveRows, if (showActiveRows) "收起完整记录" else "抽查完整记录") {
+                                showActiveRows = !showActiveRows
                             }
                         }
                     }
@@ -415,12 +418,10 @@ fun ImportListPage(
                 }
                 if (skippedRows.isNotEmpty()) {
                     item(key = "skipped-rows-toggle") {
-                        TextButton(
-                            onClick = { showSkippedRows = !showSkippedRows },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(if (showSkippedRows) "收起已跳过的 ${skippedRows.size} 行" else "查看已跳过的 ${skippedRows.size} 行")
-                        }
+                        DisclosureButton(
+                            showSkippedRows,
+                            if (showSkippedRows) "收起已跳过的 ${skippedRows.size} 行" else "查看已跳过的 ${skippedRows.size} 行",
+                        ) { showSkippedRows = !showSkippedRows }
                     }
                     if (showSkippedRows) {
                         items(skippedRows, key = { "row-${it.id}" }) { row ->
@@ -451,7 +452,7 @@ fun ImportListPage(
             item(key = "draft-actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     TextButton(
-                        onClick = { showDiscardConfirmation = true },
+                        onClick = { feedback.play(Pulse.Warning); showDiscardConfirmation = true },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !state.isOcrProcessing && !state.isImportCommitting,
                     ) { Text(if (snapshot.images.isEmpty()) "删除这份草稿" else "删除这份草稿和图片") }
@@ -516,7 +517,7 @@ fun ImportListPage(
 private fun ImportCount(label: String, count: Int, modifier: Modifier = Modifier) {
     InsetSurface(modifier = modifier) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Text(count.toString(), style = CountTypography)
+            RollingCount(count, style = CountTypography)
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

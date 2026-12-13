@@ -79,6 +79,7 @@ internal fun Modifier.workbookDragInput(
     onDragStart: () -> Unit,
 ): Modifier {
     val scope = rememberCoroutineScope()
+    val feedback = LocalAppHaptics.current
     val latestTop by rememberUpdatedState(passiveTop)
     val latestPick by rememberUpdatedState(onPick)
     val latestKey by rememberUpdatedState(selectedKey)
@@ -121,6 +122,7 @@ internal fun Modifier.workbookDragInput(
                     val advantage = abs(position - previous.centerIn(live)) - abs(position - closest.centerIn(live))
                     if (advantage < 12f * pxPerDp) return candidate
                 }
+                if (closest.key != candidate) feedback.play(Pulse.Tick)
                 return closest.key as Long
             }
             try {
@@ -143,6 +145,7 @@ internal fun Modifier.workbookDragInput(
                         if (horizontal > viewConfiguration.touchSlop && horizontal > abs(displacement)) break
                         if (abs(displacement) < viewConfiguration.touchSlop) continue
                         acquired = true
+                        feedback.play()
                         drag.catchHighlight()
                         drag.height = height
                         drag.emphasis = 1f

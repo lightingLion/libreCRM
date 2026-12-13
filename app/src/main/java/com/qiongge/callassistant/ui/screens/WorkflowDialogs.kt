@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.qiongge.callassistant.data.local.entity.CustomerEntity
 import com.qiongge.callassistant.ui.components.dismissKeyboardOnBlankTap
 import com.qiongge.callassistant.ui.components.RaisedCard
+import com.qiongge.callassistant.ui.components.LocalAppHaptics
 import com.qiongge.callassistant.ui.theme.G2CornerShape
 
 @Composable
@@ -38,6 +39,7 @@ fun TaskEditorDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
+    val feedback = LocalAppHaptics.current
     var taskTitle by remember(title) { mutableStateOf(initialTitle) }
 
     AlertDialog(
@@ -56,7 +58,7 @@ fun TaskEditorDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(taskTitle.trim()) },
+                onClick = { feedback.play(); onSave(taskTitle.trim()) },
                 enabled = taskTitle.isNotBlank(),
             ) {
                 Text("保存")
@@ -79,6 +81,7 @@ fun CustomerEditorDialog(
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit,
 ) {
+    val feedback = LocalAppHaptics.current
     var name by remember(title, initialName) { mutableStateOf(initialName) }
     var phone by remember(title, initialPhone) { mutableStateOf(initialPhone) }
 
@@ -109,7 +112,7 @@ fun CustomerEditorDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(name.trim(), phone.trim()) },
+                onClick = { feedback.play(); onSave(name.trim(), phone.trim()) },
                 enabled = name.isNotBlank() && phone.isNotBlank(),
             ) {
                 Text(submitLabel)
@@ -136,6 +139,7 @@ fun AddCustomerToTaskDialog(
     onCreate: (String, String) -> Unit,
     onSelectExisting: (Long) -> Unit,
 ) {
+    val feedback = LocalAppHaptics.current
     var mode by remember { mutableStateOf(AddCustomerMode.Choose) }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
@@ -216,6 +220,7 @@ fun AddCustomerToTaskDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
+                                            feedback.play()
                                             onSelectExisting(customer.id)
                                             onDismiss()
                                         },
@@ -242,7 +247,7 @@ fun AddCustomerToTaskDialog(
         confirmButton = {
             if (mode == AddCustomerMode.Create) {
                 TextButton(
-                    onClick = { onCreate(name.trim(), phone.trim()) },
+                    onClick = { feedback.play(); onCreate(name.trim(), phone.trim()) },
                     enabled = name.isNotBlank() && phone.isNotBlank(),
                 ) {
                     Text("添加到名单")

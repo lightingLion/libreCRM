@@ -52,6 +52,7 @@ import java.io.File
 
 data class MainUiState(
     val destination: MainDestination = MainDestination.TASKS,
+    val hapticsEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val csvDirectory: CsvDirectory? = null,
     val directoryMessage: String? = null,
@@ -109,6 +110,11 @@ class MainViewModel(
     private var customerObservation: Job? = null
 
     init {
+        viewModelScope.launch {
+            preferencesRepository.hapticsEnabled.collect { enabled ->
+                _uiState.update { it.copy(hapticsEnabled = enabled) }
+            }
+        }
         viewModelScope.launch {
             combine(preferencesRepository.themeMode, preferencesRepository.csvDirectory, ::Pair)
                 .collect { (theme, directory) -> _uiState.update { it.copy(themeMode = theme, csvDirectory = directory) } }
@@ -689,6 +695,10 @@ class MainViewModel(
                 _uiState.update { it.copy(isOcrProcessing = false, ocrProgress = null) }
             }
         }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setHapticsEnabled(enabled) }
     }
 
     fun setThemeMode(mode: ThemeMode) {

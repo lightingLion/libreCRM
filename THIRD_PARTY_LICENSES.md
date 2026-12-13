@@ -73,4 +73,15 @@ AndroidX repositories. No advertising or analytics SDK is included.
 
 - [DawnUI](https://github.com/csuyincs-creator/dawnui), Copyright 2026 清晨方白晓 (Fang Baixiao in the morning).
 - Upstream: [PolyForm Noncommercial 1.0.0](https://github.com/csuyincs-creator/dawnui/blob/8a27c82719a53c81283dfee7a0845671c9c01713/LICENSE.md).
-- General interaction reference only. No upstream implementation, styles, or assets are included. The Android controls are independently written in Compose.
+- Interaction design reference only. No upstream implementation, styles, or assets are included. The Android controls are independently written in Compose.
+
+Interaction examples consulted in the [reference collection](https://github.com/csuyincs-creator/dawnui/tree/8a27c82719a53c81283dfee7a0845671c9c01713):
+
+| Reference patterns | Native Android adaptation |
+| --- | --- |
+| Rubber Search, Chip Select | Lead search, clearing text and selecting filters |
+| Day Night, Stretch Toggle | Theme marker and settings switches |
+| Copy Done, Squash Play | Customer phone copy confirmation and button press motion |
+| Clock Sweep, Detent Stepper | Auto-dial countdown ring and delay control |
+| Story Bars, Odometer | Task progress and changing counts |
+| Accordion, Show More | Expandable import details |

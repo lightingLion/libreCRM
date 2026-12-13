@@ -14,6 +14,19 @@ import android.content.Context
 import android.content.IntentFilter
 import android.telephony.TelephonyManager
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import com.qiongge.callassistant.ui.components.CustomerMark
+import com.qiongge.callassistant.ui.components.PhoneReadout
+import com.qiongge.callassistant.ui.components.StatusMark
+import com.qiongge.callassistant.ui.components.phoneLabel
+import com.qiongge.callassistant.ui.components.RollingCount
+import com.qiongge.callassistant.ui.components.CountdownRing
+import com.qiongge.callassistant.ui.components.TaskMeter
+import com.qiongge.callassistant.ui.components.LocalAppHaptics
+import com.qiongge.callassistant.ui.components.Pulse
+import com.qiongge.callassistant.ui.components.LeadSearch
+import com.qiongge.callassistant.ui.components.ChoiceChip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
@@ -46,10 +59,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -131,7 +142,6 @@ import com.qiongge.callassistant.ui.components.EditorialButton
 import com.qiongge.callassistant.ui.components.InsetPill
 import com.qiongge.callassistant.ui.components.RaisedCard
 import com.qiongge.callassistant.ui.theme.G2CornerShape
-import com.qiongge.callassistant.ui.theme.DialNumberTypography
 import com.qiongge.callassistant.ui.theme.NumberTypography
 import com.qiongge.callassistant.ui.components.WorkbookCustomerRow
 import com.qiongge.callassistant.ui.components.projectedDragPosition
@@ -251,20 +261,50 @@ private fun AutomaticDialSettingsDialog(
     onAutomaticDialDelayChange: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val feedback = LocalAppHaptics.current
+    var draftSeconds by remember(automaticDialDelaySeconds) { mutableIntStateOf(automaticDialDelaySeconds) }
+    fun adjust(delta: Int) {
+        val next = (draftSeconds + delta).coerceIn(automaticDialDelayRange)
+        if (next == draftSeconds) return
+        draftSeconds = next
+        feedback.play(Pulse.Tick)
+        onAutomaticDialDelayChange(next)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("自动拨号设置") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("拨打下一位", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(checked = automaticDialEnabled, onCheckedChange = onAutomaticDialEnabledChange)
+                    Switch(checked = automaticDialEnabled, onCheckedChange = {
+                        feedback.play()
+                        onAutomaticDialEnabledChange(it)
+                    })
                 }
                 Text("通话结束且应用在前台时开始倒计时，期间可取消。", style = MaterialTheme.typography.bodySmall)
-                Text("拨号间隔：$automaticDialDelaySeconds 秒", style = MaterialTheme.typography.bodyMedium)
+                Text("拨号间隔", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    OutlinedButton(
+                        enabled = automaticDialEnabled && draftSeconds > automaticDialDelayRange.first,
+                        onClick = { adjust(-1) },
+                    ) { Text("−1 秒") }
+                    RollingCount(draftSeconds, style = MaterialTheme.typography.titleLarge)
+                    OutlinedButton(
+                        enabled = automaticDialEnabled && draftSeconds < automaticDialDelayRange.last,
+                        onClick = { adjust(1) },
+                    ) { Text("+1 秒") }
+                }
                 Slider(
-                    value = automaticDialDelaySeconds.toFloat(),
-                    onValueChange = { onAutomaticDialDelayChange(it.roundToInt()) },
+                    value = draftSeconds.toFloat(),
+                    onValueChange = {
+                        val seconds = it.roundToInt().coerceIn(automaticDialDelayRange)
+                        if (seconds != draftSeconds) feedback.play(Pulse.Tick)
+                        draftSeconds = seconds
+                    },
+                    onValueChangeFinished = {
+                        if (draftSeconds != automaticDialDelaySeconds) onAutomaticDialDelayChange(draftSeconds)
+                    },
                     valueRange = automaticDialDelayRange.first.toFloat()..automaticDialDelayRange.last.toFloat(),
                     steps = automaticDialDelayRange.last - automaticDialDelayRange.first - 1,
                     enabled = automaticDialEnabled,
@@ -313,13 +353,8 @@ private fun TaskSummaryCard(
                     }
                 }
             }
-            if (summary.customerCount > 0 && summary.contactedCount > 0) {
-                LinearProgressIndicator(
-                    progress = { (summary.contactedCount.toFloat() / summary.customerCount).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(6.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                )
+            if (summary.customerCount > 0) {
+                TaskMeter(summary.contactedCount, summary.customerCount)
             }
             Text(
                 text = if (remaining > 0) "还剩 $remaining 位待跟进" else if (summary.customerCount == 0) "名单还是空的" else "名单客户均已记录联系状态",
@@ -570,14 +605,7 @@ fun LeadsPage(
         item(key = "lead-intro") {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 PageIntro("线索都在这里", "本机保存的客户资料，可搜索、筛选和编辑。")
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("搜索姓名或电话号码") },
-                    shape = G2CornerShape(18.dp),
-                )
+                LeadSearch(query, onQueryChange)
                 StatusFilterRow(selected = statusFilter, onSelect = onStatusFilter)
             }
         }
@@ -627,20 +655,10 @@ private fun StatusFilterRow(
         overscrollEffect = rememberOverscrollEffect(),
     ) {
         item(key = "all") {
-            FilterChip(
-                selected = selected == null,
-                onClick = { onSelect(null) },
-                label = { Text("全部") },
-                shape = G2CornerShape(50.dp),
-            )
+            ChoiceChip("全部", selected == null) { onSelect(null) }
         }
         items(ContactStatus.entries, key = { it.name }) { status ->
-            FilterChip(
-                selected = selected == status,
-                onClick = { onSelect(if (selected == status) null else status) },
-                label = { Text(status.label) },
-                shape = G2CornerShape(50.dp),
-            )
+            ChoiceChip(status.label, selected == status) { onSelect(if (selected == status) null else status) }
         }
     }
 }
@@ -673,6 +691,7 @@ internal fun CustomerDetailPage(
     workbookWidth: Float,
     modifier: Modifier = Modifier,
 ) {
+    val feedback = LocalAppHaptics.current
     var editingCustomer by remember(customer?.id) { mutableStateOf(false) }
     var confirmingDelete by remember(customer?.id) { mutableStateOf(false) }
     var selectedStatus by remember(customer?.id) { mutableStateOf(ContactStatus.NOT_INTERESTED) }
@@ -792,7 +811,10 @@ internal fun CustomerDetailPage(
         return try {
             val saved = onSaveContact(current.id, draft.status, draft.customResult, draft.note, next?.membershipId, draft != savedDraft)
             if (saved && next == null) savedDraft = draft
-            if (!saved) notify("联系结果保存失败，请重试。")
+            if (!saved) {
+                feedback.play(Pulse.Warning)
+                notify("联系结果保存失败，请重试。")
+            }
             saved
         } finally {
             saving = false
@@ -863,7 +885,10 @@ internal fun CustomerDetailPage(
                 if (pendingDial != request) return@LaunchedEffect
                 if (request.automatic && !isForeground()) pendingDial = null
                 else if (match == null) proceed()
-                else previous = match
+                else {
+                    feedback.play(Pulse.Warning)
+                    previous = match
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -886,7 +911,9 @@ internal fun CustomerDetailPage(
                         Text(if (request.automatic) "自动拨号已暂停。仍要拨打下一位吗？" else "仍要拨打这个号码吗？")
                     }
                 },
-                confirmButton = { TextButton(onClick = ::proceed) { Text("继续拨打") } },
+                confirmButton = {
+                    TextButton(onClick = { feedback.play(); proceed() }) { Text("继续拨打") }
+                },
                 dismissButton = { TextButton(onClick = { pendingDial = null }) { Text("取消拨打") } },
                 shape = G2CornerShape(24.dp),
             )
@@ -969,6 +996,7 @@ internal fun CustomerDetailPage(
         if (target != null) {
             val targetIndex = taskMembers.indexOfFirst { it.membershipId == target.membershipId }
             if (targetIndex < 0) return
+            if (!fromWorkbook) feedback.play()
             switchDirection = dialSwitchDirection(currentTaskIndex, targetIndex)
             incomingCustomer = target
             if (fromWorkbook) workbookTargetIndex = targetIndex
@@ -1016,6 +1044,7 @@ internal fun CustomerDetailPage(
         stopAutomaticDial()
         focusManager.clearFocus()
         keyboard?.hide()
+        feedback.play()
         workbook.show(interactive) { panelModifier ->
             DialWorkbookPanel(
                 members = workbookMembers,
@@ -1096,7 +1125,14 @@ internal fun CustomerDetailPage(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(currentCustomer.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                    CustomerMark(currentCustomer.name)
+                    Column(
+                        Modifier.weight(1f).padding(start = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(currentCustomer.name, style = MaterialTheme.typography.headlineSmall)
+                        StatusMark(currentCustomer.status, currentCustomer.customResult ?: currentCustomer.status.label)
+                    }
                     Box {
                         IconButton(
                             enabled = preview || !advancing,
@@ -1120,10 +1156,9 @@ internal fun CustomerDetailPage(
                         }
                     }
                 }
-                Text(
+                PhoneReadout(
                     currentCustomer.phone,
-                    style = DialNumberTypography,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    enabled = !preview && !advancing && incomingCustomer == null && routeActive,
                 )
                 val address = listOfNotNull(member?.building, member?.room).joinToString(" · ")
                 if (address.isNotEmpty()) Text("房号  $address", style = MaterialTheme.typography.bodyMedium)
@@ -1145,7 +1180,8 @@ internal fun CustomerDetailPage(
                 }
                 EditorialButton(
                     label = "拨打当前客户",
-                    enabled = preview || (!saving && !advancing),
+                    enabled = preview || (!saving && !advancing && pendingDial == null),
+                    tapFeedback = !preview,
                     onClick = {
                         if (preview || incomingCustomer != null || !routeActive || pendingDial != null) return@EditorialButton
                         stopAutomaticDial()
@@ -1179,8 +1215,9 @@ internal fun CustomerDetailPage(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("${countdown} 秒后拨打下一位", style = MaterialTheme.typography.bodyMedium)
-                                TextButton(onClick = ::stopAutomaticDial) { Text("取消") }
+                                CountdownRing(countdown, automaticDialDelaySeconds)
+                                Text("秒后拨打下一位", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = { feedback.play(); stopAutomaticDial() }) { Text("取消") }
                             }
                         }
                     } else {
@@ -1280,13 +1317,22 @@ internal fun CustomerDetailPage(
                                     onClick = { settleCustomer(nextMember) },
                                 ) { Text("保存并下一位") }
                             }
+                            val unchanged = ContactDraft(
+                                selectedStatus, customResult.takeIf { selectedStatus == ContactStatus.CUSTOM }, noteDraft.trim(),
+                            ) == savedDraft
                             EditorialButton(
-                                label = "保存联系记录",
-                                enabled = !saving && ContactDraft(
-                                    selectedStatus, customResult.takeIf { selectedStatus == ContactStatus.CUSTOM }, noteDraft.trim(),
-                                ) != savedDraft,
+                                label = when {
+                                    saving -> "正在保存…"
+                                    unchanged -> "已保存"
+                                    else -> "保存联系记录"
+                                },
+                                busy = saving,
+                                tapFeedback = false,
+                                enabled = !saving && !unchanged,
                                 onClick = {
-                                    scope.launch { saveDraft(null) }
+                                    scope.launch {
+                                        if (saveDraft(null)) feedback.play(Pulse.Confirm)
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -1459,6 +1505,7 @@ internal fun PreferredDialSimDialog(
         onDismissRequest = onDismiss,
         title = { Text("默认拨号卡") },
         text = {
+            val feedback = LocalAppHaptics.current
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("手动和自动拨号共用此设置。", style = MaterialTheme.typography.bodySmall)
                 if (sims.isEmpty()) Text("系统暂未返回可用的通话卡。", style = MaterialTheme.typography.bodySmall)
@@ -1467,7 +1514,10 @@ internal fun PreferredDialSimDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .selectable(selected = key == preferred, role = Role.RadioButton, onClick = { onSelect(key) })
+                            .selectable(selected = key == preferred, role = Role.RadioButton, onClick = {
+                                if (preferred != key) feedback.play()
+                                onSelect(key)
+                            })
                             .heightIn(min = 48.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1521,12 +1571,20 @@ private fun ContactStatusChoice(
     label: String,
     modifier: Modifier = Modifier,
 ) {
-    val containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val feedback = LocalAppHaptics.current
+    val colors = MaterialTheme.colorScheme
+    val containerColor by animateColorAsState(
+        if (selected) colors.primary else colors.surfaceVariant, label = "choiceFill",
+    )
+    val contentColor by animateColorAsState(
+        if (selected) colors.onPrimary else colors.onSurface, label = "choiceInk",
+    )
+    val scale by animateFloatAsState(if (selected) 1f else 0.97f, AppMotion.selection(), label = "choiceScale")
     Surface(
-        onClick = onClick,
+        onClick = { if (!selected) feedback.play(); onClick() },
         modifier = modifier
             .heightIn(min = 48.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .semantics {
                 this.selected = selected
                 role = Role.RadioButton
@@ -1597,29 +1655,26 @@ private fun Long.toContactTimeLabel(): String =
         .format(ContactRecordTimeFormatter)
 
 @Composable
-private fun CustomerRowCard(
-    customer: CustomerEntity,
-    badge: String? = null,
-    onClick: () -> Unit,
-    trailing: (@Composable () -> Unit)? = null,
-) {
+private fun CustomerRowCard(customer: CustomerEntity, onClick: () -> Unit) {
+    val feedback = LocalAppHaptics.current
     RaisedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        modifier = Modifier.fillMaxWidth().clickable(
+            onClickLabel = "打开客户资料",
+            onClick = { feedback.play(); onClick() },
+        ),
+        contentPadding = PaddingValues(16.dp),
         motionProfile = CardMotionProfile.Compact,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(customer.name, style = MaterialTheme.typography.titleMedium)
-                    badge?.let { InsetPill(text = it) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CustomerMark(customer.name)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(customer.name, Modifier.weight(1f).padding(end = 6.dp),
+                        style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    StatusMark(customer.status, customer.customResult ?: customer.status.label, Modifier.widthIn(max = 112.dp))
                 }
-                Text(customer.phone, style = NumberTypography, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(customer.customResult ?: customer.status.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(phoneLabel(customer.phone), style = NumberTypography, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            trailing?.invoke()
         }
     }
 }
@@ -1661,6 +1716,8 @@ private fun ConfirmActionDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    val feedback = LocalAppHaptics.current
+    LaunchedEffect(title) { feedback.play(Pulse.Warning) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },

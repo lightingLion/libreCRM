@@ -69,6 +69,7 @@ private val topPadding = 10.dp
 @Composable
 internal fun MainNavigationBar(selected: MainDestination, onSelect: (MainDestination) -> Unit) {
     val scope = rememberCoroutineScope()
+    val feedback = LocalAppHaptics.current
     val latestSelect by rememberUpdatedState(onSelect)
     val latestSelected by rememberUpdatedState(selected)
     val spring = remember { AppMotion.selection<Float>() }
@@ -94,7 +95,10 @@ internal fun MainNavigationBar(selected: MainDestination, onSelect: (MainDestina
             }
             settlingPosition = null
         }
-        if (target != latestSelected) latestSelect(target)
+        if (target != latestSelected) {
+            feedback.play()
+            latestSelect(target)
+        }
     }
 
     Box(

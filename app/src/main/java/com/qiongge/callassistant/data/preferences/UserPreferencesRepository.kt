@@ -40,6 +40,13 @@ class UserPreferencesRepository(context: Context) {
     private val preferredDialSimKey = stringPreferencesKey("preferred_dial_sim")
     private val automaticDialEnabledKey = booleanPreferencesKey("automatic_dial_enabled")
     private val automaticDialDelayKey = intPreferencesKey("automatic_dial_delay_seconds")
+    private val hapticsKey = booleanPreferencesKey("touch_feedback")
+    val hapticsEnabled: Flow<Boolean> = dataStore.data.map { it[hapticsKey] ?: true }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        dataStore.edit { it[hapticsKey] = enabled }
+    }
+
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val csvDirectoryKey = stringPreferencesKey("csv_directory")
     private val csvDirectoryLabelKey = stringPreferencesKey("csv_directory_label")

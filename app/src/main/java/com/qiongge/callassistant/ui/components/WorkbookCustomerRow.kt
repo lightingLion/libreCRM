@@ -39,6 +39,7 @@ internal fun WorkbookCustomerRow(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val feedback = LocalAppHaptics.current
     val scheme = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val container by animateColorAsState(
@@ -49,7 +50,7 @@ internal fun WorkbookCustomerRow(
     ListItem(
         modifier = modifier
             .clip(shape)
-            .clickable(role = Role.Button, onClickLabel = "打开客户详情", onClick = onOpen)
+            .clickable(role = Role.Button, onClickLabel = "打开客户详情", onClick = { feedback.play(); onOpen() })
             .semantics { if (isCurrent) stateDescription = "上次打开" },
         colors = ListItemDefaults.colors(
             containerColor = container,
@@ -73,7 +74,7 @@ internal fun WorkbookCustomerRow(
                 modifier = Modifier.padding(top = AppSpacing.xs),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xs),
             ) {
-                Text(phone, style = type.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                Text(phoneLabel(phone), style = type.bodyMedium.copy(fontFeatureSettings = "tnum"))
                 val status = if (isCurrent) "上次打开 · $result" else result
                 Text(
                     text = if (propertyLabel == null) status else "$status · $propertyLabel",
