@@ -29,7 +29,7 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 
 @Composable
-internal fun elasticWorkbookHighlight(
+internal fun Modifier.elasticWorkbookHighlight(
     scroll: LazyListState,
     selectedKey: Long?,
     color: Color,
@@ -39,7 +39,7 @@ internal fun elasticWorkbookHighlight(
     onPick: (Long) -> Unit,
     onDragStart: () -> Unit,
 ): Modifier {
-    if (selectedKey == null) return Modifier
+    if (selectedKey == null) return this
 
     val maxLag = with(LocalDensity.current) { 12.dp.toPx() }
     val spring = remember { FloatSpringSpec(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow) }

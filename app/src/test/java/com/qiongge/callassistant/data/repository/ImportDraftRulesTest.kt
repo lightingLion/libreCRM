@@ -3,6 +3,7 @@ package com.qiongge.callassistant.data.repository
 import com.qiongge.callassistant.data.local.entity.CustomerEntity
 import com.qiongge.callassistant.data.local.entity.ImportDraftRowEntity
 import com.qiongge.callassistant.data.local.entity.ImportSkipReason
+import com.qiongge.callassistant.ui.screens.ImportPreviewIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -102,6 +103,22 @@ class ImportDraftRulesTest {
             )?.id,
         )
         assertNull(ImportDraftRules.selectExistingCustomer(row, emptyList()))
+    }
+
+    @Test
+    fun previewIndexesOnlyActivePhonesButRetainsSkippedSourceRows() {
+        val rows = listOf(
+            row(1, "张三", "+86 138-0013-8000").copy(sourceImageId = 8),
+            row(2, "张三", "１３８００１３８０００").copy(sourceImageId = 8),
+            row(3, "张三", "13900139000").copy(sourceFileName = "phones.csv"),
+            row(4, "张三", "13800138000").copy(duplicateMode = LocalOcrImportRepository.CREATE_NEW),
+        )
+        val index = ImportPreviewIndex(ImportDraftRules.evaluate(rows))
+        assertEquals(mapOf("13800138000" to 2, "13900139000" to 1), index.phoneCounts)
+        assertEquals(listOf(1L, 3L, 4L), index.active.map { it.id })
+        assertEquals(2L, index.skipped.single().id)
+        assertEquals(2, index.byImage[8L]?.size)
+        assertEquals(1, index.byFile["phones.csv"]?.size)
     }
 
     private fun row(id: Long, name: String, phone: String) = ImportDraftRowEntity(

@@ -110,6 +110,9 @@ import com.qiongge.callassistant.data.local.entity.CallRecordEntity
 import com.qiongge.callassistant.R
 import com.qiongge.callassistant.data.local.entity.ContactStatus
 import com.qiongge.callassistant.data.local.entity.CustomerEntity
+import com.qiongge.callassistant.data.local.entity.DialMarkerEntity
+import com.qiongge.callassistant.domain.calling.DialTarget
+import com.qiongge.callassistant.domain.calling.DialRequest
 import com.qiongge.callassistant.data.local.entity.CustomerListEntity
 import com.qiongge.callassistant.data.local.entity.TaskProgressEntity
 import com.qiongge.callassistant.data.local.model.TaskCustomerRow
@@ -496,7 +499,7 @@ fun TaskDetailPage(
     if (showAddDialog) {
         val memberIds = remember(members) { members.mapTo(mutableSetOf()) { it.customer.id } }
         AddCustomerToTaskDialog(
-            availableCustomers = allCustomers.filterNot { it.id in memberIds },
+            availableCustomers = remember(allCustomers, memberIds) { allCustomers.filterNot { it.id in memberIds } },
             onDismiss = { showAddDialog = false },
             onCreate = { name, phone ->
                 onCreateCustomer(name, phone)
@@ -657,6 +660,8 @@ internal fun CustomerDetailPage(
     onPreferredDialSimChange: (String?) -> Unit,
     automaticDialEnabled: Boolean,
     automaticDialDelaySeconds: Int,
+    previousDial: suspend (DialTarget) -> DialMarkerEntity?,
+    onDialLaunched: (DialTarget) -> Unit,
     onEdit: (CustomerEntity, String, String) -> Unit,
     onDelete: (Long) -> Unit,
     onOpenTask: (Long) -> Unit,
@@ -689,9 +694,17 @@ internal fun CustomerDetailPage(
     val listState = key(customer?.id, selectedMembershipId) { rememberLazyListState() }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val currentTaskIndex = taskMembers.indexOfFirst { it.membershipId == selectedMembershipId }
+    val currentTaskIndex = remember(taskMembers, selectedMembershipId) {
+        if (selectedMembershipId == null) -1 else taskMembers.indexOfFirst { it.membershipId == selectedMembershipId }
+    }
     val currentMember = taskMembers.getOrNull(currentTaskIndex)
     val nextMember = if (currentTaskIndex >= 0) taskMembers.getOrNull(currentTaskIndex + 1) else null
+
+    val currentTarget = customer?.let { DialTarget(it, selectedMembershipId) }
+    val nextTarget = nextMember?.let { DialTarget(it.customer, it.membershipId) }
+    var permissionTarget by remember(currentTarget) { mutableStateOf<DialTarget?>(null) }
+    var pendingDial by remember(currentTarget, routeActive) { mutableStateOf<DialRequest?>(null) }
+    var previous by remember(pendingDial) { mutableStateOf<DialMarkerEntity?>(null) }
 
     fun notify(message: String) {
         scope.launch { snackbarHostState.showSnackbar(message) }
@@ -709,7 +722,7 @@ internal fun CustomerDetailPage(
         notify("来电已中断自动拨号。")
     }
 
-    fun launchCall(phone: String, armNext: Boolean, automatic: Boolean = false): Boolean {
+    fun launchCall(target: DialTarget, armNext: Boolean, automatic: Boolean): Boolean {
         val selectedSim = if (preferredDialSim != null) {
             phoneDialing.availableSims().firstOrNull { it.key == preferredDialSim } ?: run {
                 stopAutomaticDial()
@@ -735,9 +748,10 @@ internal fun CustomerDetailPage(
             attempt = CallReturnCountdown(SystemClock.elapsedRealtime())
         }
         return try {
-            val intent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", phone, null))
+            val intent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", target.phone, null))
             selectedSim?.let { intent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it.handle) }
             context.startActivity(intent)
+            onDialLaunched(target)
             savedDraft = null
             true
         } catch (_: ActivityNotFoundException) {
@@ -752,8 +766,11 @@ internal fun CustomerDetailPage(
     }
 
     val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && routeActive && customer != null) launchCall(customer.phone, armNext = nextMember != null)
-        else if (!granted) notify("需要拨打电话权限才能呼出。")
+        val target = permissionTarget
+        permissionTarget = null
+        if (granted && routeActive && target != null && target == currentTarget) {
+            pendingDial = DialRequest(target, automatic = false)
+        } else if (!granted) notify("需要拨打电话权限才能呼出。")
     }
     val phoneStatePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && routeActive) onAutomaticDialEnabledChange(true)
@@ -797,12 +814,16 @@ internal fun CustomerDetailPage(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val stopPendingDial by rememberUpdatedState<() -> Unit> { pendingDial = null }
     DisposableEffect(context, routeActive, automaticDialEnabled) {
         if (!routeActive || !automaticDialEnabled) return@DisposableEffect onDispose {}
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.getStringExtra(TelephonyManager.EXTRA_STATE)) {
-                    TelephonyManager.EXTRA_STATE_RINGING -> interruptForIncomingCall()
+                    TelephonyManager.EXTRA_STATE_RINGING -> {
+                        stopPendingDial()
+                        interruptForIncomingCall()
+                    }
                     TelephonyManager.EXTRA_STATE_OFFHOOK -> attempt?.onOutgoingActivity()
                 }
             }
@@ -814,18 +835,67 @@ internal fun CustomerDetailPage(
         onDispose { context.unregisterReceiver(receiver) }
     }
 
-    val autoDialAllowed by rememberUpdatedState(routeActive && automaticDialEnabled && !showCustomResult && !showSimPicker)
+    val autoDialAllowed by rememberUpdatedState(
+        routeActive && automaticDialEnabled && !showCustomResult && !showSimPicker &&
+            !editingCustomer && !confirmingDelete && !showDialSettings && !showCustomerMenu && !workbook.open,
+    )
     fun isForeground() = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && view.hasWindowFocus()
     val latestSave by rememberUpdatedState<suspend () -> Boolean> { saveDraft(null) }
-    val latestDialNext by rememberUpdatedState<(TaskCustomerRow) -> Boolean> { next ->
-        val nextIndex = taskMembers.indexOfFirst { it.membershipId == next.membershipId }
-        if (currentTaskIndex < 0 || nextIndex != currentTaskIndex + 1) {
-            stopAutomaticDial()
-            false
-        } else if (launchCall(next.customer.phone, armNext = nextIndex < taskMembers.lastIndex, automatic = true)) {
-            onOpenTaskCustomer(next.customer.id, next.membershipId)
-            true
-        } else false
+    // Manual, permission-return and countdown paths all pass through the same check.
+    pendingDial?.let { request ->
+        val valid = routeActive && request.isCurrent(currentTarget, nextTarget, autoDialAllowed)
+        fun proceed() {
+            if (pendingDial != request) return
+            pendingDial = null
+            if (!valid || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+            val following = if (request.automatic) currentTaskIndex + 1 < taskMembers.lastIndex else nextTarget != null
+            if (launchCall(request.target, following, request.automatic) && request.automatic) {
+                onOpenTaskCustomer(request.target.customerId, requireNotNull(request.target.membershipId))
+            }
+        }
+        LaunchedEffect(request, valid) {
+            if (!valid) {
+                pendingDial = null
+                return@LaunchedEffect
+            }
+            try {
+                val match = previousDial(request.target)
+                if (pendingDial != request) return@LaunchedEffect
+                if (request.automatic && !isForeground()) pendingDial = null
+                else if (match == null) proceed()
+                else previous = match
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pendingDial = null
+                notify("重复号码检查失败，本次未拨出，请重试。")
+            }
+        }
+        previous?.takeIf { valid }?.let { match ->
+            val time = Instant.ofEpochMilli(match.launchedAt).atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+            val target = request.target
+            AlertDialog(
+                onDismissRequest = { pendingDial = null },
+                title = { Text("可能重复联系") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("曾在 $time 向同名客户「${target.name}」发起拨号。")
+                        Text("上次号码：${match.phoneKey}")
+                        Text("本次号码：${target.phone}", style = MaterialTheme.typography.titleMedium)
+                        Text(if (request.automatic) "自动拨号已暂停。仍要拨打下一位吗？" else "仍要拨打这个号码吗？")
+                    }
+                },
+                confirmButton = { TextButton(onClick = ::proceed) { Text("继续拨打") } },
+                dismissButton = { TextButton(onClick = { pendingDial = null }) { Text("取消拨打") } },
+                shape = G2CornerShape(24.dp),
+            )
+        }
+    }
+    val latestDialNext by rememberUpdatedState<(TaskCustomerRow) -> Unit> { next ->
+        stopAutomaticDial()
+        val target = DialTarget(next.customer, next.membershipId)
+        if (target == nextTarget) pendingDial = DialRequest(target, automatic = true)
     }
     LaunchedEffect(attempt, automaticDialEnabled, automaticDialDelaySeconds, nextMember?.membershipId, routeActive) {
         val call = attempt ?: return@LaunchedEffect
@@ -853,8 +923,8 @@ internal fun CustomerDetailPage(
                     break
                 }
                 if (attempt !== call || call.interrupted) break
-                if (isForeground() && autoDialAllowed && latestDialNext(next)) {
-                    if (attempt === call) stopAutomaticDial()
+                if (isForeground() && autoDialAllowed) {
+                    latestDialNext(next)
                     break
                 }
                 call.resetCountdown()
@@ -1077,11 +1147,16 @@ internal fun CustomerDetailPage(
                     label = "拨打当前客户",
                     enabled = preview || (!saving && !advancing),
                     onClick = {
-                        if (preview || incomingCustomer != null) return@EditorialButton
+                        if (preview || incomingCustomer != null || !routeActive || pendingDial != null) return@EditorialButton
+                        stopAutomaticDial()
+                        val target = currentTarget ?: return@EditorialButton
                         try {
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
-                                launchCall(currentCustomer.phone, armNext = nextMember != null)
-                            } else callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                                pendingDial = DialRequest(target, automatic = false)
+                            } else {
+                                permissionTarget = target
+                                callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                            }
                         } catch (_: ActivityNotFoundException) {
                             scope.launch {
                                 snackbarHostState.showSnackbar("无法打开系统拨号应用。")
@@ -1228,7 +1303,7 @@ internal fun CustomerDetailPage(
                 }
                 if (activeTask != null && recentTaskContacts.isNotEmpty()) {
                     items(recentTaskContacts, key = { "task-record-${it.record.id}" }) { entry ->
-                        ContactRecordCard(entry.record, "${entry.customerName} · ${entry.phone}", detailsMotion(1))
+                        ContactRecordCard(entry.record, detailsMotion(1), "${entry.customerName} · ${entry.phone}")
                     }
                 } else if (contactRecords.isEmpty() || activeTask != null) {
                     item(key = "contact-history-empty") {
@@ -1289,7 +1364,9 @@ internal fun CustomerDetailPage(
         }
 
         incomingCustomer?.let { incoming ->
-            val incomingIndex = taskMembers.indexOfFirst { it.membershipId == incoming.membershipId }
+            val incomingIndex = remember(taskMembers, incoming.membershipId) {
+                taskMembers.indexOfFirst { it.membershipId == incoming.membershipId }
+            }
             Box(
                 Modifier.matchParentSize()
                     .graphicsLayer { translationX = switchDirection * (1f - advanceProgress) * size.width }
@@ -1372,7 +1449,7 @@ internal fun CustomerDetailPage(
 private data class ContactDraft(val status: ContactStatus, val customResult: String?, val note: String)
 
 @Composable
-private fun PreferredDialSimDialog(
+internal fun PreferredDialSimDialog(
     sims: List<DialSim>,
     preferred: String?,
     onDismiss: () -> Unit,
@@ -1482,8 +1559,8 @@ private fun ContactStatusChoice(
 @Composable
 private fun ContactRecordCard(
     record: CallRecordEntity,
-    customerLabel: String? = null,
     modifier: Modifier = Modifier,
+    customerLabel: String? = null,
 ) {
     RaisedCard(
         modifier = modifier.fillMaxWidth(),

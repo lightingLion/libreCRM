@@ -49,6 +49,15 @@ class LocalPaddleOcrEngine(context: Context) {
     @Volatile
     private var paddleOcr: PaddleOCR? = null
 
+    suspend fun release() = modelMutex.withLock {
+        try {
+            paddleOcr?.release()
+        } finally {
+            paddleOcr = null
+            tableStructureRecognizer.release()
+        }
+    }
+
     suspend fun prepareImage(uri: Uri, pageIndex: Int, directory: File): PreparedOcrImage =
         withContext(Dispatchers.IO) {
             if (!directory.exists() && !directory.mkdirs()) {

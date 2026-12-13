@@ -92,14 +92,6 @@ class ORTSessionManager(
         }
     }
 
-    private fun readModelAsset(assetPath: String): ByteArray {
-        return try {
-            context.assets.open(assetPath).use { it.readBytes() }
-        } catch (t: Throwable) {
-            throw OCRError.ModelNotFound(assetPath, t)
-        }
-    }
-
     @Synchronized
     private fun createSessions(useNnapi: Boolean) {
         closeSessions()
@@ -118,15 +110,13 @@ class ORTSessionManager(
             }
         }
         try {
-            val detBytes = readModelAsset(detAssetPath)
             detSession = try {
-                ortEnv.createSession(detBytes, options)
+                ortEnv.createSession(java.io.File(context.filesDir, detAssetPath).absolutePath, options)
             } catch (t: Throwable) {
                 throw OCRError.ModelLoadFailed("detection", t)
             }
-            val recBytes = readModelAsset(recAssetPath)
             recSession = try {
-                ortEnv.createSession(recBytes, options)
+                ortEnv.createSession(java.io.File(context.filesDir, recAssetPath).absolutePath, options)
             } catch (t: Throwable) {
                 throw OCRError.ModelLoadFailed("recognition", t)
             }

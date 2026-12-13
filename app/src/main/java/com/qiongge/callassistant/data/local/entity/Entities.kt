@@ -131,3 +131,23 @@ data class TaskProgressEntity(
     val currentMembershipId: Long?,
     val updatedAt: Long = System.currentTimeMillis(),
 )
+
+/** Only the last ACTION_CALL launch per customer. Not evidence of a connected call. */
+@Entity(
+    tableName = "dial_markers",
+    foreignKeys = [
+        ForeignKey(
+            entity = CustomerEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["customerId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["nameKey", "launchedAt"])],
+)
+data class DialMarkerEntity(
+    @PrimaryKey val customerId: Long,
+    val nameKey: String,
+    val phoneKey: String,
+    val launchedAt: Long,
+)

@@ -13,8 +13,8 @@ android {
         applicationId = "com.qiongge.callassistant.dev"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -101,4 +101,20 @@ dependencies {
 
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+// The APK intentionally carries no ONNX weights. Ship this archive separately.
+tasks.register<Zip>("ocrModelPack") {
+    from(rootProject.file("ocr-pack"))
+    from("src/main/assets/licenses/LICENSE-PaddleOCR-Apache-2.0.txt")
+    archiveFileName.set("libreCRM-ocr-v1.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("outputs/ocr"))
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+
+tasks.withType<Test>().configureEach {
+    val pack = tasks.named<Zip>("ocrModelPack").flatMap { it.archiveFile }
+    inputs.file(pack)
+    systemProperty("librecrm.ocrPack", pack.get().asFile.absolutePath)
 }

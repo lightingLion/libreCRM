@@ -203,8 +203,8 @@ internal fun DialWorkbookPanel(
             }
             LazyColumn(
                 state = scroll,
-                modifier = Modifier.weight(1f).fillMaxWidth().then(
-                    elasticWorkbookHighlight(
+                modifier = Modifier.weight(1f).fillMaxWidth()
+                    .elasticWorkbookHighlight(
                         scroll, selectedKey, MaterialTheme.colorScheme.secondaryContainer, AppSpacing.md, drag,
                         enabled = !saving,
                         onPick = { key ->
@@ -213,7 +213,6 @@ internal fun DialWorkbookPanel(
                         },
                         onDragStart = { expandedId = null },
                     ),
-                ),
                 contentPadding = PaddingValues(horizontal = AppSpacing.md, vertical = AppSpacing.xs),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.joined),
             ) {

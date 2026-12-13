@@ -29,9 +29,9 @@ class OCREngine(
     context: Context,
     private val config: PaddleOCRConfig,
     engineConfig: EngineConfig,
-    detModelAsset: String = "models/det/inference.onnx",
-    recModelAsset: String = "models/rec/inference.onnx",
-    recConfigAsset: String = "models/rec/inference.yml",
+    detModelAsset: String = "ocr/models/det/inference.onnx",
+    recModelAsset: String = "ocr/models/rec/inference.onnx",
+    recConfigAsset: String = "ocr/models/rec/inference.yml",
 ) {
     private val ortManager = ORTSessionManager(context, engineConfig)
     private val detectionEngine: DetectionEngine

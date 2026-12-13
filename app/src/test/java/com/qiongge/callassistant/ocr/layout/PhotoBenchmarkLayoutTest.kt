@@ -6,10 +6,12 @@ import org.junit.Test
 /** Executes the unchanged production matcher on the shared photo OCR results. */
 class PhotoBenchmarkLayoutTest {
     @Test fun runBenchmark() {
-        val dir = File(System.getProperty("user.dir")).let {
+        val dir = File(requireNotNull(System.getProperty("user.dir"))).let {
             if (File(it, "benchmark").exists()) File(it, "benchmark/photo") else File(it.parentFile, "benchmark/photo")
         }
-        for (file in dir.listFiles().orEmpty().filter { it.name.matches(Regex("photo[0-9]+\\.tsv")) }.sortedBy { it.name }) {
+        val photos = dir.listFiles().orEmpty().filter { it.name.matches(Regex("photo[0-9]+\\.tsv")) }
+        org.junit.Assume.assumeTrue("Optional photo fixtures not installed", photos.isNotEmpty())
+        for (file in photos.sortedBy { it.name }) {
             val entries = file.readLines()
             val (width, height) = entries[0].split('\t').map(String::toInt)
             fun nums(s: String) = s.split(',').mapNotNull { it.toIntOrNull() }

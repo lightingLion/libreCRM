@@ -358,6 +358,8 @@ fun AssistantApp(viewModel: MainViewModel) {
                                         onPreferredDialSimChange = viewModel::setPreferredDialSim,
                                         automaticDialEnabled = routeState.automaticDialEnabled,
                                         automaticDialDelaySeconds = routeState.automaticDialDelaySeconds,
+                                        previousDial = viewModel::previousDial,
+                                        onDialLaunched = viewModel::recordDial,
                                         onEdit = viewModel::updateCustomer,
                                         onDelete = viewModel::deleteCustomer,
                                         onOpenTask = viewModel::openTask,
@@ -477,6 +479,13 @@ fun AssistantApp(viewModel: MainViewModel) {
         if (entry == "设置") {
             SettingsDialog(
                 themeMode = uiState.themeMode,
+                preferredDialSim = uiState.preferredDialSim,
+                onPreferredDialSimChange = viewModel::setPreferredDialSim,
+                ocrEnabled = uiState.ocrEnabled,
+                modelBusy = uiState.modelBusy,
+                importBusy = uiState.isOcrProcessing || uiState.isImportCommitting,
+                modelMessage = uiState.modelMessage,
+                onUpdateModels = viewModel::updateOcrModels,
                 directoryLabel = uiState.csvDirectory?.label,
                 directoryMessage = uiState.directoryMessage,
                 onThemeChange = viewModel::setThemeMode,

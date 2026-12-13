@@ -11,6 +11,7 @@ import com.qiongge.callassistant.data.local.dao.TaskDao
 import com.qiongge.callassistant.data.local.entity.CallRecordEntity
 import com.qiongge.callassistant.data.local.entity.ContactStatusConverter
 import com.qiongge.callassistant.data.local.entity.CustomerEntity
+import com.qiongge.callassistant.data.local.entity.DialMarkerEntity
 import com.qiongge.callassistant.data.local.entity.CustomerListEntity
 import com.qiongge.callassistant.data.local.entity.FollowUpEntity
 import com.qiongge.callassistant.data.local.entity.ImportRecordEntity
@@ -23,6 +24,7 @@ import com.qiongge.callassistant.data.local.entity.TaskProgressEntity
 @Database(
     entities = [
         CustomerEntity::class,
+        DialMarkerEntity::class,
         CustomerListEntity::class,
         ListMembershipEntity::class,
         CallRecordEntity::class,
@@ -33,7 +35,7 @@ import com.qiongge.callassistant.data.local.entity.TaskProgressEntity
         ImportDraftImageEntity::class,
         ImportDraftRowEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(ContactStatusConverter::class)
@@ -43,6 +45,18 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun importDraftDao(): ImportDraftDao
 
     companion object {
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `dial_markers` (" +
+                        "`customerId` INTEGER NOT NULL PRIMARY KEY, `nameKey` TEXT NOT NULL, " +
+                        "`phoneKey` TEXT NOT NULL, `launchedAt` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`customerId`) REFERENCES `customers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dial_markers_nameKey_launchedAt` ON `dial_markers` (`nameKey`, `launchedAt`)")
+            }
+        }
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(

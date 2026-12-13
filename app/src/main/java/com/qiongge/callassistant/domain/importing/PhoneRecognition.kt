@@ -11,18 +11,14 @@ object PhoneRecognition {
 
     /** Converts full-width digits, strips display separators, and removes an optional +86 / 0086 prefix. */
     fun normalizeForEditing(value: String): String {
-        val normalized = value
-        .map { character ->
-            if (character in '０'..'９') {
-                ('0'.code + character.code - '０'.code).toChar()
-            } else {
-                character
+        // Most draft rows already contain exactly eleven ASCII digits.
+        if (value.length == 11 && value.all { it in '0'..'9' }) return value
+        val normalized = buildString(value.length) {
+            for (character in value) {
+                if (character in removableSeparators) continue
+                append(if (character in '０'..'９') '0' + (character - '０') else character)
             }
-        }
-        .filterNot { it in removableSeparators }
-        .joinToString("")
-        .removePrefix("+")
-        .removePrefix("＋")
+        }.removePrefix("+").removePrefix("＋")
         return when {
             normalized.startsWith("0086") && normalized.length >= 15 -> normalized.removePrefix("0086")
             normalized.startsWith("86") && normalized.length >= 13 -> normalized.removePrefix("86")

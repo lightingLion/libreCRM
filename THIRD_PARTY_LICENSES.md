@@ -20,11 +20,11 @@ AndroidX repositories. No advertising or analytics SDK is included.
 ## PaddleOCR PP-OCRv6 small
 
 - Android deployment SDK source: PaddleOCR, Apache License 2.0.
-- Bundled detector: `PP-OCRv6_small_det_onnx`.
-- Bundled recognizer and Chinese character dictionary: `PP-OCRv6_small_rec_onnx`.
+- Optional pack detector: `PP-OCRv6_small_det_onnx`.
+- Optional pack recognizer and Chinese character dictionary: `PP-OCRv6_small_rec_onnx`.
 - Model cards declare Apache-2.0. The full PaddleOCR Apache 2.0 license is in
   `app/src/main/assets/licenses/LICENSE-PaddleOCR-Apache-2.0.txt`.
-- Both model files and the recognition configuration are packaged for local
+- Both model files and the recognition configuration are shipped in the optional offline ZIP for local
   inference; first-use model download and image upload are not required.
 
 ## ONNX Runtime Android 1.21.1
@@ -38,9 +38,9 @@ AndroidX repositories. No advertising or analytics SDK is included.
   on the device; unsupported or failing execution falls back to ONNX Runtime's
   CPU provider. This build does not bundle Qualcomm QNN SDK libraries.
 
-## OpenCV Android 4.5.3
+## OpenCV Android 4.12.0
 
-- Artifact: `com.quickbirdstudios:opencv:4.5.3`.
+- Artifact: `org.opencv:opencv:4.12.0`.
 - License: Apache License 2.0; full license is in
   `app/src/main/assets/licenses/LICENSE-OpenCV-Apache-2.0.txt`.
 - OpenCV is used for OCR preprocessing and table-rule extraction.
@@ -62,9 +62,15 @@ AndroidX repositories. No advertising or analytics SDK is included.
 ## PaddlePaddle SLANet_plus ONNX
 
 - Model: `PaddlePaddle/SLANet_plus_onnx` from the official PaddlePaddle Hugging Face repository.
-- Bundled file: `app/src/main/assets/ocr/models/table/inference.onnx` (7,782,138 bytes).
+- Optional pack file: `ocr-pack/models/table/inference.onnx` (7,782,138 bytes).
 - License: Apache License 2.0, as declared by the model repository. The full
   PaddleOCR Apache 2.0 license is bundled at
   `app/src/main/assets/licenses/LICENSE-PaddleOCR-Apache-2.0.txt`.
 - SHA-256: `7790C0C13CE064782C9D22EBEB16B4DA8216F83D3BA576DA962C106EF58386DA`.
 - Used offline to identify table structure and map OCR text boxes to cells.
+
+## Design reference only (not distributed): DawnUI
+
+- [DawnUI](https://github.com/csuyincs-creator/dawnui), Copyright 2026 清晨方白晓 (Fang Baixiao in the morning).
+- Upstream: [PolyForm Noncommercial 1.0.0](https://github.com/csuyincs-creator/dawnui/blob/8a27c82719a53c81283dfee7a0845671c9c01713/LICENSE.md).
+- General interaction reference only. No upstream implementation, styles, or assets are included. The Android controls are independently written in Compose.

@@ -3,6 +3,7 @@ package com.qiongge.callassistant.data.repository
 import com.qiongge.callassistant.data.local.dao.CustomerDao
 import com.qiongge.callassistant.data.local.dao.TaskDao
 import com.qiongge.callassistant.data.local.entity.CustomerEntity
+import com.qiongge.callassistant.data.local.entity.DialMarkerEntity
 import com.qiongge.callassistant.data.local.entity.CustomerListEntity
 import com.qiongge.callassistant.data.local.entity.ContactStatus
 import com.qiongge.callassistant.data.local.entity.CallRecordEntity
@@ -14,6 +15,8 @@ import com.qiongge.callassistant.data.local.model.TaskSummary
 import kotlinx.coroutines.flow.Flow
 
 interface CustomerRepository {
+    suspend fun previousDial(nameKey: String, phoneKey: String, customerId: Long): DialMarkerEntity?
+    suspend fun recordDial(marker: DialMarkerEntity)
     fun observeCustomers(): Flow<List<CustomerEntity>>
     fun observeCustomer(customerId: Long): Flow<CustomerEntity?>
     fun searchCustomers(query: String, status: ContactStatus?): Flow<List<CustomerEntity>>
@@ -26,6 +29,11 @@ interface CustomerRepository {
 class RoomCustomerRepository(
     private val customerDao: CustomerDao,
 ) : CustomerRepository {
+    override suspend fun previousDial(nameKey: String, phoneKey: String, customerId: Long) =
+        customerDao.previousDial(nameKey, phoneKey, customerId)
+
+    override suspend fun recordDial(marker: DialMarkerEntity) = customerDao.recordDial(marker)
+
     override fun observeCustomers(): Flow<List<CustomerEntity>> = customerDao.observeAll()
 
     override fun observeCustomer(customerId: Long): Flow<CustomerEntity?> =
@@ -43,7 +51,7 @@ class RoomCustomerRepository(
         customerDao.insert(customer)
 
     override suspend fun updateCustomer(customer: CustomerEntity) =
-        customerDao.update(customer)
+        customerDao.updateDetails(customer)
 
     override suspend fun deleteCustomer(customerId: Long) =
         customerDao.deleteById(customerId)
