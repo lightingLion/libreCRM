@@ -358,6 +358,8 @@ fun AssistantApp(viewModel: MainViewModel) {
                                         onPreferredDialSimChange = viewModel::setPreferredDialSim,
                                         automaticDialEnabled = routeState.automaticDialEnabled,
                                         automaticDialDelaySeconds = routeState.automaticDialDelaySeconds,
+                                        previousDial = viewModel::previousDial,
+                                        onDialLaunched = viewModel::recordDial,
                                         onEdit = viewModel::updateCustomer,
                                         onDelete = viewModel::deleteCustomer,
                                         onOpenTask = viewModel::openTask,

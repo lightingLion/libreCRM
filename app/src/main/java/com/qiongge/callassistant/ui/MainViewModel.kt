@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.qiongge.callassistant.data.local.entity.CallRecordEntity
 import com.qiongge.callassistant.data.local.entity.ContactStatus
 import com.qiongge.callassistant.data.local.entity.CustomerEntity
+import com.qiongge.callassistant.data.local.entity.DialMarkerEntity
+import com.qiongge.callassistant.domain.calling.DialTarget
 import com.qiongge.callassistant.data.local.entity.CustomerListEntity
 import com.qiongge.callassistant.data.local.entity.TaskProgressEntity
 import com.qiongge.callassistant.data.local.model.TaskCustomerRow
@@ -181,6 +183,27 @@ class MainViewModel(
 
     fun setLeadQuery(query: String) {
         leadQuery.value = query
+    }
+
+    private val dialMarkerMutex = Mutex()
+
+    internal suspend fun previousDial(target: DialTarget): DialMarkerEntity? = dialMarkerMutex.withLock {
+        if (target.nameKey.isBlank() || target.phoneKey.isEmpty()) return@withLock null
+        customerRepository.previousDial(target.nameKey, target.phoneKey, target.customerId)
+    }
+
+    internal fun recordDial(target: DialTarget) {
+        if (target.nameKey.isBlank() || target.phoneKey.isEmpty()) return
+        val marker = DialMarkerEntity(target.customerId, target.nameKey, target.phoneKey, System.currentTimeMillis())
+        viewModelScope.launch {
+            try {
+                dialMarkerMutex.withLock { customerRepository.recordDial(marker) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("LibreCRM", "Could not persist dial marker")
+            }
+        }
     }
 
     fun setPreferredDialSim(key: String?) {

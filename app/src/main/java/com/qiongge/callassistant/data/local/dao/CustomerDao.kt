@@ -7,12 +7,34 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.qiongge.callassistant.data.local.entity.CustomerEntity
+import com.qiongge.callassistant.data.local.entity.DialMarkerEntity
 import com.qiongge.callassistant.data.local.entity.ContactStatus
 import com.qiongge.callassistant.data.local.model.CustomerExportRow
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface CustomerDao {
+    @Query(
+        "SELECT * FROM dial_markers WHERE nameKey = :nameKey AND phoneKey != :phoneKey " +
+            "AND customerId != :customerId ORDER BY launchedAt DESC LIMIT 1",
+    )
+    suspend fun previousDial(nameKey: String, phoneKey: String, customerId: Long): DialMarkerEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun recordDial(marker: DialMarkerEntity)
+
+    @Query("DELETE FROM dial_markers WHERE customerId = :customerId")
+    suspend fun forgetDial(customerId: Long)
+
+    @androidx.room.Transaction
+    suspend fun updateDetails(customer: CustomerEntity) {
+        val before = findById(customer.id) ?: return
+        if (before.name != customer.name || before.phone != customer.phone) {
+            forgetDial(customer.id)
+            update(before.copy(name = customer.name, phone = customer.phone, updatedAt = customer.updatedAt))
+        }
+    }
+
     @Query("SELECT * FROM customers ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<CustomerEntity>>
 
