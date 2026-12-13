@@ -16,3 +16,8 @@ overscroll-preview.*
 stage*-preview.png
 benchmark/SLANet_plus_infer.tar
 benchmark/SLANet_plus_infer/
+
+# Android signing material must remain local.
+*.jks
+*.keystore
+keystore.properties
