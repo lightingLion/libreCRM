@@ -5,11 +5,13 @@
 
 Copyright © 2026 lightingLion
 
-## v0.3.0 安装提示
+## v0.3.0 安装与升级
 
-> **[v0.3.0](https://github.com/lightingLion/libreCRM/releases/tag/v0.3.0) 仅供新安装。已安装 GitHub v0.2.0 的用户请保留旧版，不要卸载。** 这次 APK 保留原包名，但签名证书不同，无法直接覆盖旧版。卸载会清除本地数据，CSV / Excel 导出不能完整恢复联系记录和任务进度。
+Android 9 及以上的 ARM64 手机请下载 [libreCRM-v0.3.0-arm64-v8a.apk](https://github.com/lightingLion/libreCRM/releases/download/v0.3.0/libreCRM-v0.3.0-arm64-v8a.apk)。新安装和从 GitHub v0.2.0 升级使用同一个 APK。
 
-新用户请安装 Release 附件中带有 `fresh-install-only` 的 ARM64 APK（Android 9 及以上）。不需要图片识别时只下载 APK 即可。
+从 GitHub v0.2.0 升级请直接安装，不要先卸载旧版。如系统提示签名冲突，请停止安装并保留原应用和本机数据。
+
+不需要图片识别时只下载 APK 即可。离线图片识别模型可在 [v0.3.0 发布页](https://github.com/lightingLion/libreCRM/releases/tag/v0.3.0) 单独下载。
 
 ## 功能
 
